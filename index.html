@@ -2,7 +2,7 @@
 <html lang="tr">
 <head>
     <meta charset="UTF-8">
-    <meta name="robots" content="noindex, nofollow">
+    <meta name="robots" content="noindex, nofollow, noarchive">
     <meta name="viewport" content="width=device-width, initial-scale=1.0, user-scalable=no">
     <title>MAN B&W 10S90ME-C // FPS &amp; Jinx TPS Makine Dairesi Serious Game</title>
     <link rel="preconnect" href="https://fonts.googleapis.com">
@@ -556,6 +556,89 @@
             z-index: 60;
             text-shadow: 0 2px 8px rgba(0, 0, 0, 0.9);
         }
+    
+        /* Private Invite Access Gate */
+        #invite-gate {
+            position: fixed;
+            inset: 0;
+            z-index: 9999;
+            background: radial-gradient(circle at center, #121720 0%, #07090d 100%);
+            display: none;
+            align-items: center;
+            justify-content: center;
+            padding: 24px;
+        }
+        #invite-box {
+            width: 100%;
+            max-width: 440px;
+            background: rgba(14, 18, 24, 0.96);
+            border: 1px solid rgba(240, 180, 41, 0.35);
+            border-top: 3px solid #f0b429;
+            padding: 34px 32px;
+            text-align: center;
+            box-shadow: 0 24px 64px rgba(0, 0, 0, 0.85);
+        }
+        #invite-box .tag {
+            font-family: 'Rajdhani', sans-serif;
+            font-size: 12px;
+            font-weight: 700;
+            letter-spacing: 2.4px;
+            color: #f0b429;
+            text-transform: uppercase;
+        }
+        #invite-box h2 {
+            font-family: 'Oswald', sans-serif;
+            font-size: 26px;
+            font-weight: 700;
+            letter-spacing: 1px;
+            color: #ffffff;
+            margin-top: 6px;
+            text-transform: uppercase;
+        }
+        #invite-box p {
+            font-size: 13.5px;
+            line-height: 1.55;
+            color: rgba(226, 232, 240, 0.78);
+            margin: 12px 0 22px;
+        }
+        #invite-input {
+            width: 100%;
+            padding: 12px 14px;
+            background: #090c10;
+            border: 1px solid rgba(255, 255, 255, 0.18);
+            color: #ffffff;
+            font-family: 'Rajdhani', monospace;
+            font-size: 16px;
+            font-weight: 600;
+            letter-spacing: 1.5px;
+            text-align: center;
+            outline: none;
+            user-select: text;
+        }
+        #invite-input:focus {
+            border-color: #f0b429;
+        }
+        #invite-btn {
+            width: 100%;
+            margin-top: 12px;
+            padding: 12px 18px;
+            background: #f0b429;
+            color: #0b0e12;
+            border: none;
+            font-family: 'Oswald', sans-serif;
+            font-size: 15px;
+            font-weight: 700;
+            letter-spacing: 1.4px;
+            text-transform: uppercase;
+            cursor: pointer;
+        }
+        #invite-err {
+            margin-top: 10px;
+            font-size: 12px;
+            color: #ef4444;
+            min-height: 16px;
+        }
+    
     </style>
 </head>
 <body>
@@ -697,11 +780,68 @@
         </div>
     </div>
 
+    
+    <!-- Private Invite Link Gate -->
+    <div id="invite-gate">
+        <div id="invite-box">
+            <div class="tag">ÖZEL ÖN İZLEME // V2 SİMÜLATÖR</div>
+            <h2>DAVET ANAHTARI GEREKLİ</h2>
+            <p>Bu 3B simülasyon yalnızca özel davet bağlantısı paylaşılan kişiler içindir. Devam etmek için erişim kodunu girin:</p>
+            <input id="invite-input" type="password" placeholder="Erişim Kodu" autocomplete="off" />
+            <button id="invite-btn" type="button">DOĞRULA VE BAŞLAT</button>
+            <div id="invite-err"></div>
+        </div>
+    </div>
+    <script>
+    (function() {
+        const EXPECTED = "e4aa5f116cda64a7";
+        function digest(raw) {
+            const s = "ER_V2_SALT_2026::" + String(raw || "").trim();
+            let h1 = 0x811c9dc5 >>> 0, h2 = 0x01000193 >>> 0;
+            for (let i = 0; i < s.length; i++) {
+                const c = s.charCodeAt(i);
+                h1 = Math.imul(h1 ^ c, 0x01000193) >>> 0;
+                h2 = Math.imul(h2 ^ ((c * 131) >>> 0), 0x85ebca6b) >>> 0;
+            }
+            return h1.toString(16).padStart(8, "0") + h2.toString(16).padStart(8, "0");
+        }
+        const params = new URLSearchParams(window.location.search);
+        const urlKey = params.get("access") || params.get("k") || "";
+        const savedOk = sessionStorage.getItem("er_v2_invite_ok") === EXPECTED;
+        if (digest(urlKey) === EXPECTED || savedOk) {
+            sessionStorage.setItem("er_v2_invite_ok", EXPECTED);
+            window.__INVITE_OK__ = true;
+        } else {
+            window.__INVITE_OK__ = false;
+            const gate = document.getElementById("invite-gate");
+            const banner = document.getElementById("loading-banner");
+            if (banner) banner.style.display = "none";
+            gate.style.display = "flex";
+            const inp = document.getElementById("invite-input");
+            const btn = document.getElementById("invite-btn");
+            const err = document.getElementById("invite-err");
+            function tryUnlock() {
+                if (digest(inp.value) === EXPECTED) {
+                    sessionStorage.setItem("er_v2_invite_ok", EXPECTED);
+                    window.__INVITE_OK__ = true;
+                    gate.style.display = "none";
+                    if (banner) banner.style.display = "flex";
+                    window.dispatchEvent(new CustomEvent("invite-unlocked"));
+                } else {
+                    err.textContent = "Geçersiz erişim kodu. Lütfen size gönderilen davet bağlantısını kullanın.";
+                }
+            }
+            btn.addEventListener("click", tryUnlock);
+            inp.addEventListener("keydown", (e) => { if (e.key === "Enter") tryUnlock(); });
+        }
+    })();
+    </script>
+
     <script src="libs/playcanvas.min.js"></script>
     <script src="src/audio_fx.js?v=11"></script>
     <script src="src/spatial_collider.js?v=11"></script>
     <script src="src/player_controller.js?v=11"></script>
     <script src="src/scenario_manager.js?v=11"></script>
-    <script src="src/main.js?v=11"></script>
+    <script src="src/main.js?v=12"></script>
 </body>
 </html>

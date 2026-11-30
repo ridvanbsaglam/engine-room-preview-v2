@@ -382,7 +382,7 @@ async function bootGame() {
     }
 }
 
-bootGame();
+if (window.__INVITE_OK__ !== false) { bootGame(); } else { window.addEventListener('invite-unlocked', () => bootGame(), { once: true }); }
 
 // ============================================================================
 // 5. UI BUTTONS & HUD EVENT SYNC
