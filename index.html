@@ -1,0 +1,707 @@
+<!DOCTYPE html>
+<html lang="tr">
+<head>
+    <meta charset="UTF-8">
+    <meta name="robots" content="noindex, nofollow">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, user-scalable=no">
+    <title>MAN B&W 10S90ME-C // FPS &amp; Jinx TPS Makine Dairesi Serious Game</title>
+    <link rel="preconnect" href="https://fonts.googleapis.com">
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+    <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600&family=Oswald:wght@500;600;700&family=Rajdhani:wght@500;600;700&display=swap" rel="stylesheet">
+    <style>
+        * {
+            box-sizing: border-box;
+            margin: 0;
+            padding: 0;
+            user-select: none;
+        }
+        html, body {
+            width: 100%;
+            height: 100%;
+            overflow: hidden;
+            background: #090c10;
+            font-family: 'Inter', 'Segoe UI', sans-serif;
+            color: #eef2f6;
+        }
+        #application-canvas {
+            display: block;
+            width: 100%;
+            height: 100%;
+            cursor: crosshair;
+        }
+
+        /* Cinematic Edge Vignette for Borderless HUD Contrast */
+        #vignette {
+            position: fixed;
+            inset: 0;
+            pointer-events: none;
+            background:
+                linear-gradient(180deg, rgba(6, 8, 12, 0.65) 0%, rgba(6, 8, 12, 0.0) 19%, rgba(6, 8, 12, 0.0) 79%, rgba(6, 8, 12, 0.72) 100%),
+                radial-gradient(circle at center, transparent 58%, rgba(4, 6, 10, 0.45) 100%);
+            z-index: 2;
+        }
+
+        #hud {
+            position: fixed;
+            inset: 0;
+            pointer-events: none;
+            z-index: 10;
+        }
+
+        /* =========================================================
+           1. TOP BORDERLESS TELEMETRY COUNTERS
+           ========================================================= */
+        .top-metrics {
+            position: absolute;
+            top: 20px;
+            display: flex;
+            gap: 42px;
+        }
+        .top-metrics.left { left: 28px; }
+        .top-metrics.right { right: 28px; text-align: right; }
+
+        .metric-item .label {
+            font-family: 'Oswald', 'Bahnschrift', sans-serif;
+            font-size: 11px;
+            font-weight: 600;
+            letter-spacing: 1.6px;
+            text-transform: uppercase;
+            color: #df4b38;
+            text-shadow: 0 1px 6px rgba(0, 0, 0, 0.85);
+        }
+        .metric-item .value {
+            font-family: 'Oswald', 'Bahnschrift', sans-serif;
+            font-size: 32px;
+            font-weight: 700;
+            line-height: 1.08;
+            letter-spacing: 0.8px;
+            color: #e6ebf0;
+            text-shadow: 0 2px 12px rgba(0, 0, 0, 0.85);
+        }
+        .metric-item .value.deck-tag {
+            font-size: 17px;
+            padding-top: 8px;
+            color: #f0b429;
+            white-space: nowrap;
+        }
+
+        /* =========================================================
+           2. ACTIVE MISSION HEADER (Borderless Tactical Typography)
+           ========================================================= */
+        #mission-header {
+            position: absolute;
+            top: 90px;
+            left: 28px;
+            max-width: 520px;
+        }
+        #mission-header .sub-tag {
+            font-family: 'Rajdhani', sans-serif;
+            font-size: 11px;
+            font-weight: 700;
+            letter-spacing: 2.2px;
+            color: rgba(230, 235, 240, 0.68);
+            text-transform: uppercase;
+        }
+        #obj-title {
+            font-family: 'Oswald', 'Bahnschrift', sans-serif;
+            font-size: 24px;
+            font-weight: 700;
+            letter-spacing: 1px;
+            text-transform: uppercase;
+            color: #ffffff;
+            line-height: 1.15;
+            margin-top: 2px;
+            text-shadow: 0 2px 14px rgba(0, 0, 0, 0.9);
+        }
+        #obj-hint {
+            font-family: 'Inter', sans-serif;
+            font-size: 12.5px;
+            line-height: 1.45;
+            color: rgba(230, 236, 242, 0.82);
+            margin-top: 4px;
+            text-shadow: 0 1px 8px rgba(0, 0, 0, 0.95);
+        }
+
+        /* Camera & Equipment Status Strip (Left middle-bottom, borderless) */
+        #status-indicators {
+            position: absolute;
+            left: 28px;
+            bottom: 110px;
+            display: flex;
+            flex-direction: column;
+            gap: 6px;
+            font-family: 'Rajdhani', sans-serif;
+            font-size: 12px;
+            font-weight: 700;
+            letter-spacing: 1.6px;
+            text-transform: uppercase;
+            color: rgba(230, 235, 240, 0.72);
+            text-shadow: 0 1px 8px rgba(0, 0, 0, 0.9);
+        }
+        #status-indicators span b {
+            color: #f0b429;
+        }
+
+        /* =========================================================
+           3. TACTICAL FPS CROSSHAIR & PROXIMITY PROMPT
+           ========================================================= */
+        #crosshair {
+            position: absolute;
+            left: 50%;
+            top: 50%;
+            width: 24px;
+            height: 24px;
+            transform: translate(-50%, -50%);
+            transition: transform 0.15s ease;
+        }
+        .ch-tick {
+            position: absolute;
+            background: rgba(255, 255, 255, 0.82);
+            box-shadow: 0 0 4px rgba(0, 0, 0, 0.8);
+            transition: background 0.15s ease;
+        }
+        .ch-t { left: 11px; top: 0; width: 2px; height: 6px; }
+        .ch-b { left: 11px; bottom: 0; width: 2px; height: 6px; }
+        .ch-l { top: 11px; left: 0; width: 6px; height: 2px; }
+        .ch-r { top: 11px; right: 0; width: 6px; height: 2px; }
+        .ch-dot {
+            position: absolute;
+            left: 10px;
+            top: 10px;
+            width: 4px;
+            height: 4px;
+            border-radius: 50%;
+            background: #f0b429;
+        }
+        #crosshair.active {
+            transform: translate(-50%, -50%) scale(1.28) rotate(45deg);
+        }
+        #crosshair.active .ch-tick {
+            background: #f0b429;
+            box-shadow: 0 0 10px rgba(240, 180, 41, 0.9);
+        }
+
+        #reticle-prompt {
+            position: absolute;
+            left: calc(50% + 24px);
+            top: 43%;
+            transform: translateY(-50%);
+            display: none;
+            align-items: center;
+            gap: 10px;
+            white-space: nowrap;
+        }
+        #reticle-prompt .e-cap {
+            width: 26px;
+            height: 26px;
+            background: #f0b429;
+            color: #0d1014;
+            font-family: 'Oswald', sans-serif;
+            font-size: 14px;
+            font-weight: 700;
+            display: flex;
+            align-items: center;
+            justify-content: center;
+        }
+        #reticle-prompt .prompt-txt {
+            font-family: 'Oswald', sans-serif;
+            font-size: 15px;
+            font-weight: 600;
+            letter-spacing: 1.2px;
+            color: #ffffff;
+            text-transform: uppercase;
+            text-shadow: 0 2px 10px rgba(0, 0, 0, 0.95);
+        }
+
+        /* =========================================================
+           4. NON-CLICKABLE 3D TACTICAL OBJECTIVE WAYPOINT DIAMOND
+           ========================================================= */
+        #waypoint-marker {
+            position: absolute;
+            transform: translate(-50%, -50%);
+            display: flex;
+            flex-direction: column;
+            align-items: center;
+            gap: 4px;
+            pointer-events: none;
+        }
+        .wp-diamond {
+            width: 18px;
+            height: 18px;
+            border: 2px solid #f0b429;
+            background: rgba(15, 18, 22, 0.72);
+            transform: rotate(45deg);
+            box-shadow: 0 0 14px rgba(240, 180, 41, 0.75);
+        }
+        .wp-meta {
+            margin-top: 4px;
+            text-align: center;
+            font-family: 'Rajdhani', sans-serif;
+            line-height: 1.1;
+            text-shadow: 0 1px 8px rgba(0, 0, 0, 0.95);
+        }
+        #wp-dist {
+            font-size: 14px;
+            font-weight: 700;
+            color: #ffffff;
+            letter-spacing: 1px;
+        }
+        #wp-floor {
+            font-size: 10.5px;
+            font-weight: 700;
+            color: #f0b429;
+            letter-spacing: 1.2px;
+            white-space: nowrap;
+        }
+
+        /* =========================================================
+           5. RIGHT FLOATING MINIMALIST ICON STRIP
+           ========================================================= */
+        #right-toolbar {
+            position: absolute;
+            right: 26px;
+            top: 50%;
+            transform: translateY(-50%);
+            display: flex;
+            flex-direction: column;
+            gap: 20px;
+            pointer-events: auto;
+        }
+        .tool-icon-btn {
+            background: none;
+            border: none;
+            width: 36px;
+            height: 36px;
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            color: rgba(235, 240, 245, 0.76);
+            cursor: pointer;
+            transition: color 0.18s ease, transform 0.18s ease;
+            filter: drop-shadow(0 2px 6px rgba(0, 0, 0, 0.85));
+        }
+        .tool-icon-btn:hover, .tool-icon-btn.active {
+            color: #f0b429;
+            transform: scale(1.14);
+        }
+        .tool-icon-btn svg {
+            width: 22px;
+            height: 22px;
+            stroke: currentColor;
+            stroke-width: 1.9;
+            fill: none;
+            pointer-events: none;
+        }
+
+        /* =========================================================
+           6. SHARP TACTICAL TELEMETRY CARD (0px corners, AAA style)
+           ========================================================= */
+        #tactical-card {
+            position: absolute;
+            right: 78px;
+            bottom: 66px;
+            width: 380px;
+            background: rgba(14, 17, 21, 0.90);
+            border-top: 2px solid #f0b429;
+            border-bottom: 1px solid rgba(255, 255, 255, 0.14);
+            padding: 18px 20px;
+            display: none;
+            backdrop-filter: blur(6px);
+            box-shadow: 0 18px 42px rgba(0, 0, 0, 0.68);
+        }
+        #tactical-card.visible {
+            display: block;
+        }
+        .tac-header-top {
+            display: flex;
+            justify-content: space-between;
+            font-family: 'Rajdhani', sans-serif;
+            font-size: 11px;
+            font-weight: 700;
+            letter-spacing: 1.8px;
+            color: rgba(230, 235, 240, 0.58);
+            text-transform: uppercase;
+            margin-bottom: 4px;
+        }
+        .tac-status { color: #f0b429; }
+        .tac-status.verified { color: #34d399; }
+        .tac-title {
+            font-family: 'Oswald', sans-serif;
+            font-size: 20px;
+            font-weight: 600;
+            letter-spacing: 0.8px;
+            color: #ffffff;
+            text-transform: uppercase;
+            border-bottom: 1px solid rgba(255, 255, 255, 0.12);
+            padding-bottom: 8px;
+            margin-bottom: 10px;
+        }
+        .tac-desc {
+            font-size: 12px;
+            line-height: 1.5;
+            color: rgba(226, 232, 240, 0.84);
+            margin-bottom: 12px;
+        }
+        .tac-bars {
+            display: flex;
+            flex-direction: column;
+            gap: 7px;
+            padding-top: 8px;
+            border-top: 1px solid rgba(255, 255, 255, 0.12);
+        }
+        .tac-bar-row {
+            display: grid;
+            grid-template-columns: 106px 36px 1fr;
+            align-items: center;
+            gap: 8px;
+            font-family: 'Rajdhani', sans-serif;
+            font-size: 12px;
+            font-weight: 600;
+            letter-spacing: 0.8px;
+            color: rgba(226, 232, 240, 0.82);
+            text-transform: uppercase;
+        }
+        .tac-bar-val { text-align: right; color: #ffffff; font-weight: 700; }
+        .tac-segments {
+            display: grid;
+            grid-template-columns: repeat(10, 1fr);
+            gap: 3px;
+            height: 6px;
+            padding: 0 4px;
+            border-left: 1px solid rgba(255, 255, 255, 0.35);
+            border-right: 1px solid rgba(255, 255, 255, 0.35);
+        }
+        .tac-seg { background: rgba(255, 255, 255, 0.14); height: 100%; }
+        .tac-seg.on { background: #f0b429; }
+        .tac-seg.ok { background: #38bdf8; }
+
+        /* =========================================================
+           7. BOTTOM PROGRESS & BORDERLESS KEY PROMPTS
+           ========================================================= */
+        #bottom-bar {
+            position: absolute;
+            left: 28px;
+            right: 28px;
+            bottom: 18px;
+        }
+        .bottom-meta-row {
+            display: flex;
+            justify-content: space-between;
+            align-items: flex-end;
+            margin-bottom: 8px;
+        }
+        .progress-counter .lbl {
+            font-family: 'Oswald', sans-serif;
+            font-size: 10px;
+            letter-spacing: 1.6px;
+            color: rgba(230, 235, 240, 0.72);
+            text-transform: uppercase;
+        }
+        .progress-counter .num {
+            font-family: 'Oswald', sans-serif;
+            font-size: 26px;
+            font-weight: 700;
+            line-height: 1.05;
+            color: #e6ebf0;
+            text-shadow: 0 2px 10px rgba(0, 0, 0, 0.85);
+        }
+        .action-prompts {
+            display: flex;
+            flex-wrap: wrap;
+            gap: 16px;
+            align-items: center;
+        }
+        .prompt-item {
+            display: flex;
+            align-items: center;
+            gap: 6px;
+            font-family: 'Rajdhani', sans-serif;
+            font-size: 12px;
+            font-weight: 600;
+            letter-spacing: 0.7px;
+            color: rgba(235, 240, 245, 0.88);
+            text-shadow: 0 1px 6px rgba(0, 0, 0, 0.9);
+        }
+        .key-badge {
+            display: inline-flex;
+            align-items: center;
+            justify-content: center;
+            min-width: 22px;
+            height: 21px;
+            padding: 0 7px;
+            border-radius: 11px;
+            background: rgba(240, 244, 248, 0.92);
+            color: #0f1216;
+            font-family: 'Rajdhani', sans-serif;
+            font-size: 11px;
+            font-weight: 700;
+            white-space: nowrap;
+        }
+        .progress-track {
+            width: 100%;
+            height: 5px;
+            background: rgba(255, 255, 255, 0.24);
+            overflow: hidden;
+        }
+        .progress-fill {
+            width: 0%;
+            height: 100%;
+            background: #df4b38;
+            transition: width 0.35s ease;
+        }
+
+        /* =========================================================
+           8. ARCHITECTURAL BRIEFING MODAL
+           ========================================================= */
+        #briefing-backdrop {
+            position: fixed;
+            inset: 0;
+            background: rgba(7, 10, 15, 0.58);
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            z-index: 50;
+            pointer-events: auto;
+        }
+        #briefing-modal {
+            position: relative;
+            width: 540px;
+            max-width: 92vw;
+            background: #ffffff;
+            color: #16191d;
+            padding: 38px 42px 34px;
+            text-align: center;
+            box-shadow: 0 28px 70px rgba(0, 0, 0, 0.7);
+        }
+        #briefing-close-x {
+            position: absolute;
+            top: 14px;
+            right: 14px;
+            width: 36px;
+            height: 36px;
+            background: #df4b38;
+            color: #ffffff;
+            border: none;
+            font-size: 20px;
+            font-weight: 700;
+            cursor: pointer;
+        }
+        .helmet-badge {
+            width: 54px;
+            height: 54px;
+            margin: 0 auto 14px;
+            border-radius: 50%;
+            border: 2px solid #f0a518;
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            color: #f0a518;
+        }
+        #briefing-modal h2 {
+            font-family: 'Oswald', 'Bahnschrift', sans-serif;
+            font-size: 27px;
+            font-weight: 700;
+            line-height: 1.18;
+            letter-spacing: 0.8px;
+            text-transform: uppercase;
+            color: #111317;
+            margin-bottom: 8px;
+        }
+        #briefing-modal .subtitle {
+            font-family: 'Oswald', sans-serif;
+            font-size: 13px;
+            font-weight: 600;
+            letter-spacing: 1.4px;
+            text-transform: uppercase;
+            color: #c93b2b;
+            margin-bottom: 14px;
+        }
+        #briefing-modal p {
+            font-size: 13.5px;
+            line-height: 1.58;
+            color: #4b525c;
+            margin-bottom: 20px;
+        }
+        .briefing-divider {
+            width: 86px;
+            height: 2px;
+            background: #c93b2b;
+            margin: 0 auto 20px;
+        }
+        #briefing-start-btn {
+            background: #16191d;
+            color: #ffffff;
+            border: none;
+            padding: 12px 32px;
+            font-family: 'Oswald', sans-serif;
+            font-size: 14px;
+            font-weight: 600;
+            letter-spacing: 1.8px;
+            text-transform: uppercase;
+            cursor: pointer;
+        }
+        #briefing-start-btn:hover { background: #df4b38; }
+
+        #loading-banner {
+            position: fixed;
+            top: 22px;
+            left: 50%;
+            transform: translateX(-50%);
+            font-family: 'Rajdhani', sans-serif;
+            font-size: 12px;
+            font-weight: 700;
+            letter-spacing: 2px;
+            color: #f0b429;
+            text-transform: uppercase;
+            z-index: 60;
+            text-shadow: 0 2px 8px rgba(0, 0, 0, 0.9);
+        }
+    </style>
+</head>
+<body>
+    <canvas id="application-canvas"></canvas>
+    <div id="vignette"></div>
+    <div id="loading-banner">MAKİNE DAİRESİ &amp; JINX KARAKTER VARLIKLARI YÜKLENİYOR...</div>
+
+    <div id="hud">
+        <!-- Top-Left Borderless Metrics -->
+        <div class="top-metrics left">
+            <div class="metric-item">
+                <div class="label">TAMAMLANAN GÖREV:</div>
+                <div class="value" id="hud-step-val">0/6</div>
+            </div>
+            <div class="metric-item">
+                <div class="label">BULUNDUĞUNUZ GÜVERTE:</div>
+                <div class="value deck-tag" id="hud-floor-val">10.8M ANA PLATFORM</div>
+            </div>
+        </div>
+
+        <!-- Top-Right Borderless Metrics -->
+        <div class="top-metrics right">
+            <div class="metric-item">
+                <div class="label">SCORM SKORU:</div>
+                <div class="value" id="hud-score-val">0/100</div>
+            </div>
+            <div class="metric-item">
+                <div class="label">SÜRE:</div>
+                <div class="value" id="hud-timer">08:00</div>
+            </div>
+        </div>
+
+        <!-- Active Sequential Mission Header -->
+        <div id="mission-header">
+            <div class="sub-tag">AKTİF OPERASYON HEDEFİ // SIRALI PROSEDÜR</div>
+            <div id="obj-title">01. 30 BAR İLK HAREKET HAVA TÜPÜ #2</div>
+            <div id="obj-hint">Sağ ön merdivenlerden 5.4m ve 0.0m alt kata inip iskele tarafındaki hava tüplerine yürüyün.</div>
+        </div>
+
+        <!-- Camera Mode & Flashlight Status -->
+        <div id="status-indicators">
+            <span>KAMERA MODU: <b id="ind-cammode">BİRİNCİ ŞAHIS (FPS)</b></span>
+            <span>TAKTİK FENER: <b id="ind-flashlight">KAPALI</b></span>
+        </div>
+
+        <!-- Center Dynamic FPS Crosshair & Proximity Action Prompt -->
+        <div id="crosshair">
+            <div class="ch-tick ch-t"></div>
+            <div class="ch-tick ch-b"></div>
+            <div class="ch-tick ch-l"></div>
+            <div class="ch-tick ch-r"></div>
+            <div class="ch-dot"></div>
+        </div>
+        <div id="reticle-prompt">
+            <div class="e-cap">E</div>
+            <div class="prompt-txt">VALFİ ÇEVİR</div>
+        </div>
+
+        <!-- 3D Tactical Objective Diamond Marker -->
+        <div id="waypoint-marker">
+            <div class="wp-diamond"></div>
+            <div class="wp-meta">
+                <div id="wp-dist">18.4M</div>
+                <div id="wp-floor">▼ 0.0M ALT KAT</div>
+            </div>
+        </div>
+
+        <!-- Right Floating Minimalist Toolbar -->
+        <div id="right-toolbar">
+            <button class="tool-icon-btn" id="btn-cam-mode" title="FPS / Jinx TPS Kamera Geçişi [V]">
+                <svg viewBox="0 0 24 24"><path d="M20 21v-2a4 4 0 0 0-4-4H8a4 4 0 0 0-4 4v2"/><circle cx="12" cy="7" r="4"/></svg>
+            </button>
+            <button class="tool-icon-btn" id="btn-flashlight" title="Taktik El Feneri [F]">
+                <svg viewBox="0 0 24 24"><path d="M18 6c0 2-2 2-2 4v10a2 2 0 0 1-2 2h-4a2 2 0 0 1-2-2V10c0-2-2-2-2-4V2h12z"/><line x1="6" y1="6" x2="18" y2="6"/></svg>
+            </button>
+            <button class="tool-icon-btn active" id="btn-audio" title="Endüstriyel Ses &amp; Ayak Sesleri">
+                <svg viewBox="0 0 24 24"><polygon points="11 5 6 9 2 9 2 15 6 15 11 19 11 5"/><path d="M15.54 8.46a5 5 0 0 1 0 7.07"/><path d="M19.07 4.93a10 10 0 0 1 0 14.14"/></svg>
+            </button>
+            <button class="tool-icon-btn" id="btn-briefing" title="Görev Brifingi">
+                <svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="10"/><path d="M9.09 9a3 3 0 0 1 5.83 1c0 2-3 3-3 3"/><line x1="12" y1="17" x2="12.01" y2="17"/></svg>
+            </button>
+            <button class="tool-icon-btn" id="btn-fullscreen" title="Tam Ekran">
+                <svg viewBox="0 0 24 24"><path d="M8 3H5a2 2 0 0 0-2 2v3m18 0V5a2 2 0 0 0-2-2h-3m0 18h3a2 2 0 0 0 2-2v-3M3 16v3a2 2 0 0 0 2 2h3"/></svg>
+            </button>
+        </div>
+
+        <!-- Sharp Tactical Equipment Telemetry Card -->
+        <div id="tactical-card">
+            <div class="tac-header-top">
+                <span id="tac-code">ADIM 01/06</span>
+                <span class="tac-status" id="tac-status">YAKIN MESAFE</span>
+            </div>
+            <div class="tac-title" id="tac-title">EKİPMAN</div>
+            <div class="tac-desc" id="tac-desc"></div>
+            <div class="tac-bars" id="tac-bars"></div>
+        </div>
+
+        <!-- Bottom Progress & Keybind Prompts -->
+        <div id="bottom-bar">
+            <div class="bottom-meta-row">
+                <div class="progress-counter">
+                    <div class="lbl">OPERASYON İLERLEMESİ:</div>
+                    <div class="num" id="hud-progress-num">0/6</div>
+                </div>
+                <div class="action-prompts">
+                    <div class="prompt-item"><span class="key-badge">WASD</span> Yürü</div>
+                    <div class="prompt-item"><span class="key-badge">SHIFT</span> Koş</div>
+                    <div class="prompt-item"><span class="key-badge">SPACE</span> Zıpla</div>
+                    <div class="prompt-item"><span class="key-badge">C</span> Eğil</div>
+                    <div class="prompt-item"><span class="key-badge">F</span> El Feneri</div>
+                    <div class="prompt-item"><span class="key-badge">V</span> FPS / Jinx TPS</div>
+                    <div class="prompt-item"><span class="key-badge">E</span> Vana Çevir</div>
+                </div>
+            </div>
+            <div class="progress-track">
+                <div class="progress-fill" id="hud-progress-fill"></div>
+            </div>
+        </div>
+    </div>
+
+    <!-- Welcome Briefing Modal -->
+    <div id="briefing-backdrop">
+        <div id="briefing-modal">
+            <button id="briefing-close-x" title="Kapat">&times;</button>
+            <div class="helmet-badge">
+                <svg width="28" height="28" viewBox="0 0 24 24" fill="currentColor">
+                    <path d="M12 3c-4.97 0-9 4.03-9 9v3h18v-3c0-4.97-4.03-9-9-9zm-1 2.07V10H9V5.69A6.97 6.97 0 0 1 11 5.07zM15 10h-2V5.07c.71.1 1.38.31 2 .62V10zM2 17h20v2H2v-2z"/>
+                </svg>
+            </div>
+            <h2>MAKİNE DAİRESİ İNSANSI OYUN SİMÜLATÖRÜ</h2>
+            <div class="subtitle">4 KAT GEZİLEBİLİR FPS &amp; JINX TPS SERIOUS GAME</div>
+            <p>
+                Taktik hedef elmasını (<b>◇</b>) takip ederek <b>14.0m Üst Balkon</b>'dan <b>0.0m Alt Jeneratör Katı</b>'na kadar
+                merdivenleri yürüyerek inip çıkın. Ekipmanların <b>2m</b> yakınına gelip <b>[E]</b> ile vanaları çevirin.
+                <b>[V]</b> tuşuyla Birinci Şahıs / Jinx Üçüncü Şahıs kamera arasında geçiş yapabilir, <b>[F]</b> ile el fenerinizi açabilirsiniz.
+            </p>
+            <div class="briefing-divider"></div>
+            <button id="briefing-start-btn">OYUNA BAŞLA</button>
+        </div>
+    </div>
+
+    <script src="libs/playcanvas.min.js"></script>
+    <script src="src/audio_fx.js?v=11"></script>
+    <script src="src/spatial_collider.js?v=11"></script>
+    <script src="src/player_controller.js?v=11"></script>
+    <script src="src/scenario_manager.js?v=11"></script>
+    <script src="src/main.js?v=11"></script>
+</body>
+</html>
