@@ -51,12 +51,17 @@ class PlayerController {
         this.currentAnim = '';
         this.interactAnimTimer = 0;
 
-        // Input tracking
+        // Input tracking (Desktop Keyboard/Mouse + Dual-Thumb Mobile Touch)
         this.keys = {};
         this.pointerLocked = false;
         this.dragging = false;
         this.lastMouseX = 0;
         this.lastMouseY = 0;
+        this.moveTouchId = null;
+        this.moveTouchOrigin = { x: 0, y: 0 };
+        this.touchMoveVec = { x: 0, y: 0 };
+        this.lookTouchId = null;
+        this.lastTouchLook = { x: 0, y: 0 };
 
         this._setupFlashlight();
         this._bindInputs();
@@ -217,12 +222,19 @@ class PlayerController {
         this._setJinxAnim('Interact');
     }
 
-    toggleCameraMode() {
-        this.mode = (this.mode === 'FPS') ? 'TPS' : 'FPS';
+    setCameraMode(mode) {
+        if (mode !== 'FPS' && mode !== 'TPS') return this.mode;
+        this.mode = mode;
         if (this.jinxEntity) {
             const s = (this.mode === 'TPS') ? 1.0 : 0.0001;
             this.jinxEntity.setLocalScale(s, s, s);
         }
+        return this.mode;
+    }
+
+    toggleCameraMode() {
+        const next = (this.mode === 'FPS') ? 'TPS' : 'FPS';
+        this.setCameraMode(next);
         this.audio?.playClick();
         return this.mode;
     }
@@ -234,38 +246,98 @@ class PlayerController {
         return this.flashlightOn;
     }
 
+    _canUsePointerLock() {
+        if (this.pointerLockBlocked) return false;
+        try {
+            const fe = window.frameElement;
+            if (fe && fe.hasAttribute('sandbox') && (!fe.sandbox || !fe.sandbox.contains('allow-pointer-lock'))) {
+                this.pointerLockBlocked = true;
+                return false;
+            }
+        } catch (e) {}
+        return true;
+    }
+
     requestGameFocus(canvas) {
         this.controlsActive = true;
         this.audio?.init();
         try {
-            const p = canvas.requestPointerLock?.();
-            if (p && typeof p.catch === 'function') p.catch(() => {});
+            window.focus();
+            canvas.focus?.({ preventScroll: true });
         } catch (e) {}
+        if (this._canUsePointerLock()) {
+            try {
+                const p = canvas.requestPointerLock?.();
+                if (p && typeof p.catch === 'function') p.catch(() => { this.pointerLockBlocked = true; });
+            } catch (e) {
+                this.pointerLockBlocked = true;
+            }
+        }
+    }
+
+    _resetActiveInputs() {
+        this.keys = {};
+        this.dragging = false;
+        this.activePointerId = null;
+        this.moveTouchId = null;
+        this.lookTouchId = null;
+        this.touchMoveVec = { x: 0, y: 0 };
+        const stickRing = document.getElementById('touch-stick-ring');
+        if (stickRing) stickRing.style.display = 'none';
     }
 
     _bindInputs() {
         const canvas = this.app.graphicsDevice.canvas;
+        this.pointerLockBlocked = false;
+        this.activePointerId = null;
 
         document.addEventListener('pointerlockchange', () => {
             this.pointerLocked = (document.pointerLockElement === canvas);
         });
+        document.addEventListener('pointerlockerror', () => {
+            this.pointerLockBlocked = true;
+        });
 
-        canvas.addEventListener('mousedown', (e) => {
-            if (!this.controlsActive) return;
+        // Clear held keys & drag state on iframe blur or tab hide so player NEVER walks unattended
+        window.addEventListener('blur', () => this._resetActiveInputs());
+        document.addEventListener('visibilitychange', () => {
+            if (document.visibilityState === 'hidden') this._resetActiveInputs();
+        });
+
+        // Pointer Events with setPointerCapture prevent sticky drag when cursor crosses LMS iframe borders!
+        canvas.addEventListener('pointerdown', (e) => {
+            if (!this.controlsActive || e.pointerType === 'touch') return;
+            try {
+                window.focus();
+                canvas.focus?.({ preventScroll: true });
+            } catch (err) {}
             if (e.button === 0) {
-                if (!this.pointerLocked) {
+                if (!this.pointerLocked && this._canUsePointerLock()) {
                     try {
                         const p = canvas.requestPointerLock?.();
-                        if (p && typeof p.catch === 'function') p.catch(() => {});
-                    } catch (err) {}
+                        if (p && typeof p.catch === 'function') p.catch(() => { this.pointerLockBlocked = true; });
+                    } catch (err) {
+                        this.pointerLockBlocked = true;
+                    }
                 }
                 this.dragging = true;
+                this.activePointerId = e.pointerId;
                 this.lastMouseX = e.clientX;
                 this.lastMouseY = e.clientY;
+                try { canvas.setPointerCapture?.(e.pointerId); } catch (err) {}
             }
         });
 
-        window.addEventListener('mouseup', () => { this.dragging = false; });
+        const endPointerDrag = (e) => {
+            if (this.activePointerId === null || e.pointerId === this.activePointerId) {
+                this.dragging = false;
+                this.activePointerId = null;
+            }
+        };
+        canvas.addEventListener('pointerup', endPointerDrag);
+        canvas.addEventListener('pointercancel', endPointerDrag);
+        canvas.addEventListener('lostpointercapture', endPointerDrag);
+        window.addEventListener('mouseup', () => { this.dragging = false; this.activePointerId = null; });
 
         window.addEventListener('mousemove', (e) => {
             if (!this.controlsActive) return;
@@ -282,6 +354,7 @@ class PlayerController {
             }
         });
 
+        const NAV_KEYS = ['Space', 'ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight'];
         window.addEventListener('keydown', (e) => {
             this.keys[e.code] = true;
             // Auto-activate controls if user presses movement/camera keys while briefing is open
@@ -290,10 +363,14 @@ class PlayerController {
             }
             if (!this.controlsActive) return;
 
+            // Always suppress host LMS page scrolling when gameplay keys are pressed inside iframe!
+            if (NAV_KEYS.includes(e.code)) {
+                e.preventDefault();
+            }
+
             if (e.code === 'KeyC') {
                 this.crouching = !this.crouching;
             } else if (e.code === 'Space' && this.grounded) {
-                e.preventDefault();
                 this.crouching = false;
                 this.velY = this.jumpSpeed;
                 this.grounded = false;
@@ -303,30 +380,80 @@ class PlayerController {
             } else if (e.code === 'KeyV') {
                 const m = this.toggleCameraMode();
                 window.dispatchEvent(new CustomEvent('hud-cammode', { detail: m }));
-            } else if (e.code === 'Digit1') {
-                // Floor 1 (0.0m Lower Floor — near Step 01 Air Bottle #2)
-                this.pos.set(-6.45, 0.0, -8.50); this.velY = 0; this.grounded = true; this.yaw = 90; this.pitch = -3;
-            } else if (e.code === 'Digit2') {
-                // Floor 2 (5.4m Mid Separator Gallery — clear corridor right beside Step 03)
-                this.pos.set(5.80, 5.40, -2.40); this.velY = 0; this.grounded = true; this.yaw = -150; this.pitch = -4;
-            } else if (e.code === 'Digit3') {
-                // Floor 3 (10.8m Main Engine Top Platform)
-                this.pos.set(3.55, 10.80, 2.60); this.velY = 0; this.grounded = true; this.yaw = 90; this.pitch = -4;
-            } else if (e.code === 'Digit4') {
-                // Floor 4 (14.0m Starboard Upper Balcony)
-                this.pos.set(7.45, 14.00, -3.95); this.velY = 0; this.grounded = true; this.yaw = -90; this.pitch = -4;
-            } else if (e.code === 'Digit5') {
-                // Floor 2 Port Staircase Top Landing (5.4m Mid Port looking straight down relocated staircase)
-                this.pos.set(-8.40, 5.40, 8.25); this.velY = 0; this.grounded = true; this.yaw = 0; this.pitch = -38;
-            } else if (e.code === 'Digit6') {
-                // Floor 1 Lower Port Corridor facing 30-bar Starting Air Bottles under solid 5.4m deck
-                this.pos.set(-7.60, 0.00, -2.20); this.velY = 0; this.grounded = true; this.yaw = 14; this.pitch = 4;
             }
         });
 
         window.addEventListener('keyup', (e) => {
             this.keys[e.code] = false;
         });
+
+        // Dual-Zone Mobile & Tablet Touch Support (Left half: Virtual Thumbstick Walk, Right half: 360 Camera Look)
+        const stickRing = document.getElementById('touch-stick-ring');
+        const stickNub = document.getElementById('touch-stick-nub');
+
+        canvas.addEventListener('touchstart', (e) => {
+            if (!this.controlsActive) return;
+            this.audio?.init();
+            for (let i = 0; i < e.changedTouches.length; i++) {
+                const t = e.changedTouches[i];
+                if (t.clientX < window.innerWidth * 0.45 && this.moveTouchId === null) {
+                    this.moveTouchId = t.identifier;
+                    this.moveTouchOrigin = { x: t.clientX, y: t.clientY };
+                    this.touchMoveVec = { x: 0, y: 0 };
+                    if (stickRing && stickNub) {
+                        stickRing.style.display = 'block';
+                        stickRing.style.left = `${t.clientX}px`;
+                        stickRing.style.top = `${t.clientY}px`;
+                        stickNub.style.transform = 'translate(0px, 0px)';
+                    }
+                } else if (this.lookTouchId === null) {
+                    this.lookTouchId = t.identifier;
+                    this.lastTouchLook = { x: t.clientX, y: t.clientY };
+                }
+            }
+        }, { passive: true });
+
+        canvas.addEventListener('touchmove', (e) => {
+            if (!this.controlsActive) return;
+            if (e.cancelable) e.preventDefault();
+            for (let i = 0; i < e.changedTouches.length; i++) {
+                const t = e.changedTouches[i];
+                if (t.identifier === this.moveTouchId) {
+                    const maxR = 40;
+                    const dx = t.clientX - this.moveTouchOrigin.x;
+                    const dy = t.clientY - this.moveTouchOrigin.y;
+                    const dist = Math.hypot(dx, dy) || 1;
+                    const clamped = Math.min(maxR, dist);
+                    const nx = (dx / dist) * (clamped / maxR);
+                    const ny = (dy / dist) * (clamped / maxR);
+                    this.touchMoveVec = { x: nx, y: ny };
+                    if (stickNub) {
+                        stickNub.style.transform = `translate(${nx * 28}px, ${ny * 28}px)`;
+                    }
+                } else if (t.identifier === this.lookTouchId) {
+                    const dx = t.clientX - this.lastTouchLook.x;
+                    const dy = t.clientY - this.lastTouchLook.y;
+                    this.lastTouchLook = { x: t.clientX, y: t.clientY };
+                    this.yaw -= dx * 0.26;
+                    this.pitch = Math.max(-82, Math.min(82, this.pitch - dy * 0.24));
+                }
+            }
+        }, { passive: false });
+
+        const endTouches = (e) => {
+            for (let i = 0; i < e.changedTouches.length; i++) {
+                const t = e.changedTouches[i];
+                if (t.identifier === this.moveTouchId) {
+                    this.moveTouchId = null;
+                    this.touchMoveVec = { x: 0, y: 0 };
+                    if (stickRing) stickRing.style.display = 'none';
+                } else if (t.identifier === this.lookTouchId) {
+                    this.lookTouchId = null;
+                }
+            }
+        };
+        window.addEventListener('touchend', endTouches, { passive: true });
+        window.addEventListener('touchcancel', endTouches, { passive: true });
     }
 
     getDeckLabel() {
@@ -449,6 +576,12 @@ class PlayerController {
         this.currentEye += (targetEye - this.currentEye) * Math.min(1, dt * 12);
         const capsuleH = this.crouching ? 1.15 : 1.72;
 
+        // Keyboard yaw look support (Q / R) for laptop trackpad users inside non-PointerLock LMS sandboxes
+        if (this.controlsActive) {
+            if (this.keys['KeyQ']) this.yaw += 95 * dt;
+            if (this.keys['KeyR']) this.yaw -= 95 * dt;
+        }
+
         // Forward/Right vectors from camera yaw
         const rad = this.yaw * (Math.PI / 180);
         const fwdX = -Math.sin(rad);
@@ -462,6 +595,10 @@ class PlayerController {
             if (this.keys['KeyS'] || this.keys['ArrowDown'])  { mx -= fwdX; mz -= fwdZ; }
             if (this.keys['KeyD'] || this.keys['ArrowRight']) { mx += rgtX; mz += rgtZ; }
             if (this.keys['KeyA'] || this.keys['ArrowLeft'])  { mx -= rgtX; mz -= rgtZ; }
+            if (Math.hypot(this.touchMoveVec.x, this.touchMoveVec.y) > 0.08) {
+                mx += (-this.touchMoveVec.y) * fwdX + this.touchMoveVec.x * rgtX;
+                mz += (-this.touchMoveVec.y) * fwdZ + this.touchMoveVec.x * rgtZ;
+            }
         }
 
         const mLen = Math.hypot(mx, mz);

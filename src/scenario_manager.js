@@ -115,45 +115,21 @@ const SCENARIO_STEPS = [
     }
 ];
 
-const ScormLMS = {
-    report(scorePct, completed) {
-        let win = window, tries = 0, handle = null;
-        while (win && tries < 10) {
-            if (win.API_1484_11) { handle = { ver: '2004', api: win.API_1484_11 }; break; }
-            if (win.API) { handle = { ver: '1.2', api: win.API }; break; }
-            if (win.parent === win) break;
-            win = win.parent;
-            tries++;
-        }
-        if (!handle) return;
-        try {
-            if (handle.ver === '2004') {
-                handle.api.SetValue('cmi.score.scaled', (scorePct / 100).toFixed(2));
-                handle.api.SetValue('cmi.score.raw', String(scorePct));
-                handle.api.SetValue('cmi.completion_status', completed ? 'completed' : 'incomplete');
-                if (completed) handle.api.SetValue('cmi.success_status', 'passed');
-                handle.api.Commit('');
-            } else {
-                handle.api.LMSSetValue('cmi.core.score.raw', String(scorePct));
-                handle.api.LMSSetValue('cmi.core.lesson_status', completed ? 'passed' : 'incomplete');
-                handle.api.LMSCommit('');
-            }
-        } catch (e) {}
-    }
-};
-
 class ScenarioManager {
-    constructor(app, cameraEntity, player, audio) {
+    constructor(app, cameraEntity, player, audio, scormBridge = null, getRemSecFn = null) {
         this.app = app;
         this.cam = cameraEntity;
         this.player = player;
         this.audio = audio;
+        this.scorm = scormBridge;
+        this.getRemSecFn = getRemSecFn;
 
         this.wheelEntities = {};
         this.spinningWheels = [];
 
         this.currentIndex = 0;
         this.completedAll = false;
+        this.failedTimeout = false;
         this.inRange = false;
         this.busySpinning = false;
 
@@ -193,6 +169,13 @@ class ScenarioManager {
                 this.tryInteract();
             }
         });
+        this.elReticlePrompt?.addEventListener('click', () => {
+            if (this.player.controlsActive) this.tryInteract();
+        });
+        this.elReticlePrompt?.addEventListener('touchend', (e) => {
+            e.preventDefault();
+            if (this.player.controlsActive) this.tryInteract();
+        }, { passive: false });
 
         this._refreshMissionBanner();
     }
@@ -201,21 +184,69 @@ class ScenarioManager {
         this.wheelEntities[name] = entity;
     }
 
+    buildSuspendPayload() {
+        return {
+            stepIndex: this.currentIndex,
+            remSec: typeof this.getRemSecFn === 'function' ? this.getRemSecFn() : 480,
+            pos: [this.player.pos.x, this.player.pos.y, this.player.pos.z],
+            yaw: this.player.yaw,
+            camMode: this.player.mode,
+            completedAll: this.completedAll,
+            failedTimeout: this.failedTimeout
+        };
+    }
+
+    restoreFromSuspend(saved) {
+        if (!saved || typeof saved.stepIndex !== 'number') return;
+        const total = SCENARIO_STEPS.length;
+        this.currentIndex = Math.max(0, Math.min(total, Math.floor(saved.stepIndex)));
+        this.completedAll = (this.currentIndex >= total);
+        this.failedTimeout = false;
+
+        const score = Math.round((this.currentIndex / total) * 100);
+        this.elScoreVal.textContent = `${score}/100`;
+        this.elProgNum.textContent = `${this.currentIndex}/${total}`;
+        this.elProgFill.style.width = `${score}%`;
+        this._refreshMissionBanner();
+    }
+
+    handleTimeExpired() {
+        if (this.completedAll || this.failedTimeout) return;
+        if (this.scorm && this.scorm.isReadOnlySession) return;
+
+        this.failedTimeout = true;
+        this.elObjTitle.textContent = 'SÜRE DOLDU — OPERASYON BAŞARISIZ (SCORM FAILED)';
+        this.elObjHint.textContent = '8 dakikalık değerlendirme süresi doldu. Yeni deneme başlatmak için oturumu kapatıp LMS üzerinden tekrar başlatın.';
+        this.elWaypoint.style.display = 'none';
+        this.elCrosshair.classList.remove('active');
+        this.elReticlePrompt.style.display = 'none';
+        this.beacon.enabled = false;
+
+        this.scorm?.reportProgress({
+            doneCount: this.currentIndex,
+            totalCount: SCENARIO_STEPS.length,
+            failedTimeout: true,
+            state: null
+        });
+    }
+
     _refreshMissionBanner() {
         const total = SCENARIO_STEPS.length;
         if (this.completedAll) {
             this.elStepVal.textContent = `${total}/${total}`;
             this.elObjTitle.textContent = 'TÜM SİSTEMLER DEVREDE — SEYİR HAZIRLIĞI TAMAMLANDI';
-            this.elObjHint.textContent = 'SCORM 2004 Raporu: 100/100 Başarılı. Makine dairesinde serbestçe gezmeye devam edebilirsiniz.';
+            this.elObjHint.textContent = 'SCORM Raporu: 100/100 Başarılı (PASSED). Makine dairesinde serbestçe gezmeye devam edebilirsiniz.';
             this.elWaypoint.style.display = 'none';
             this.beacon.enabled = false;
             return;
         }
+        if (this.failedTimeout) return;
 
         const step = SCENARIO_STEPS[this.currentIndex];
         this.elStepVal.textContent = `${this.currentIndex}/${total}`;
         this.elObjTitle.textContent = `${step.stepNum}. ${step.title}`;
         this.elObjHint.textContent = step.routeHint;
+        this.beacon.enabled = true;
         this.beacon.setPosition(step.pos[0], step.pos[1], step.pos[2]);
     }
 
@@ -253,9 +284,10 @@ class ScenarioManager {
     }
 
     tryInteract() {
-        if (this.completedAll || !this.inRange || this.busySpinning) return;
+        if (this.completedAll || this.failedTimeout || !this.inRange || this.busySpinning) return;
 
-        const step = SCENARIO_STEPS[this.currentIndex];
+        const stepOrder = this.currentIndex;
+        const step = SCENARIO_STEPS[stepOrder];
         this.busySpinning = true;
         this.player.triggerInteractAnim();
         this.audio?.playValveTurn();
@@ -275,27 +307,51 @@ class ScenarioManager {
         this._renderTacticalCard(step, true);
         this.elTacCard.classList.add('visible');
 
-        setTimeout(() => {
-            this.currentIndex++;
-            const doneCount = this.currentIndex;
-            const total = SCENARIO_STEPS.length;
-            const score = Math.round((doneCount / total) * 100);
+        // Commit state & SCORM telemetry SYNCHRONOUSLY at t=0ms (eliminates 1050ms exit/buzzer-beater race!)
+        this.currentIndex++;
+        const doneCount = this.currentIndex;
+        const total = SCENARIO_STEPS.length;
+        const score = Math.round((doneCount / total) * 100);
 
-            this.elScoreVal.textContent = `${score}/100`;
-            this.elProgNum.textContent = `${doneCount}/${total}`;
-            this.elProgFill.style.width = `${score}%`;
+        this.elScoreVal.textContent = `${score}/100`;
+        this.elProgNum.textContent = `${doneCount}/${total}`;
+        this.elProgFill.style.width = `${score}%`;
 
-            if (this.currentIndex >= total) {
-                this.completedAll = true;
-            }
-            ScormLMS.report(score, this.completedAll);
+        if (this.currentIndex >= total) {
+            this.completedAll = true;
+        }
+
+        this.scorm?.recordStepInteraction({
+            stepOrder,
+            stepId: step.id,
+            description: step.title,
+            isCorrect: true
+        });
+        this.scorm?.reportProgress({
+            doneCount,
+            totalCount: total,
+            failedTimeout: false,
+            state: this.buildSuspendPayload()
+        });
+
+        const elScormInd = document.getElementById('ind-scorm');
+        if (elScormInd && this.scorm) elScormInd.textContent = this.scorm.getBadgeLabel();
+
+        // Timers strictly control visual handwheel cooldown (1.05s) & card auto-hide (+0.9s)
+        clearTimeout(this._spinTimer);
+        clearTimeout(this._hideCardTimer);
+        this._spinTimer = setTimeout(() => {
+            this.busySpinning = false;
             this._refreshMissionBanner();
-
-            setTimeout(() => {
-                this.busySpinning = false;
+            this._hideCardTimer = setTimeout(() => {
                 if (!this.inRange) this.elTacCard.classList.remove('visible');
             }, 900);
         }, 1050);
+    }
+
+    dispose() {
+        clearTimeout(this._spinTimer);
+        clearTimeout(this._hideCardTimer);
     }
 
     update(dt) {
@@ -321,7 +377,7 @@ class ScenarioManager {
             }
         }
 
-        if (this.completedAll) {
+        if (this.completedAll || this.failedTimeout) {
             this.elCrosshair.classList.remove('active');
             this.elReticlePrompt.style.display = 'none';
             return;

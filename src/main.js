@@ -19,7 +19,6 @@ app.setCanvasFillMode(pc.FILLMODE_FILL_WINDOW);
 app.setCanvasResolution(pc.RESOLUTION_AUTO);
 app.graphicsDevice.maxPixelRatio = Math.min(window.devicePixelRatio || 1, 1.5);
 window.addEventListener('resize', () => app.resizeCanvas());
-window.addEventListener('beforeunload', () => { try { app.destroy(); } catch (e) {} });
 
 // ============================================================================
 // 1. HIGH-CONTRAST INDUSTRIAL ENVIRONMENT ATLAS (IBL FOR METALS & JINX PBR)
@@ -297,8 +296,153 @@ function buildPBRMaterial(matName) {
 // 4. ASYNC ASSET PIPELINE & GAME INITIALIZATION
 // ============================================================================
 const audio = new EngineRoomAudio();
+const scorm = new ScormBridge();
 let player = null;
 let scenario = null;
+let remSec = 480;
+let bootRestored = false;
+let stepClockStarted = false;
+
+// ============================================================================
+// TACTICAL PRELOADER CONTROLLER (Real Byte-Stream + Witty Turkish Quotes)
+// ============================================================================
+const PreloaderUI = (() => {
+    const overlay = document.getElementById('preloader-overlay');
+    const pctEl = document.getElementById('preloader-pct');
+    const fillEl = document.getElementById('preloader-fill');
+    const quoteEl = document.getElementById('preloader-quote');
+    const stageEl = document.getElementById('preloader-stage');
+    const mbEl = document.getElementById('preloader-mb');
+    const stepLblEl = document.getElementById('preloader-step-lbl');
+
+    const QUOTES = [
+        'Güzel şeyler zaman alır...',
+        'Roma bir günde kurulmadı; 10 silindirli ana makine hiç kurulmaz.',
+        'Git bi çay koy azizim, ben karter yağını anca hazır ederim...',
+        '3.385 parça çelik cıvatayı tek tek torkluyoruz, az sabır...',
+        'Jinx iş botlarının bağcığını bağlıyor, sarı baretini arıyor...',
+        '30 bar ilk hareket tüplerini dolduruyoruz, vanaya erken asılma...',
+        'Başmühendis vardiyaya inmeden yerdeki yağ damlalarını siliyoruz...',
+        '77.862 üçgenlik korkuluk ve boru çarpışmasını kaynaklıyoruz...'
+    ];
+
+    // Shuffle quotes while guaranteeing one of the 3 classic lines appears first
+    const topThree = QUOTES.slice(0, 3).sort(() => Math.random() - 0.5);
+    const rest = QUOTES.slice(3).sort(() => Math.random() - 0.5);
+    const deck = [...topThree, ...rest];
+    let quoteIdx = 0;
+
+    if (quoteEl) quoteEl.textContent = `“${deck[0]}”`;
+    const quoteTimer = setInterval(() => {
+        if (!quoteEl || !overlay || overlay.style.display === 'none') return;
+        quoteIdx = (quoteIdx + 1) % deck.length;
+        quoteEl.style.opacity = '0';
+        setTimeout(() => {
+            if (quoteEl) {
+                quoteEl.textContent = `“${deck[quoteIdx]}”`;
+                quoteEl.style.opacity = '1';
+            }
+        }, 220);
+    }, 2400);
+
+    const TOTAL_EXPECTED_BYTES = 34850000; // ~34.85 MB (26.44M room + 2.97M tris + 2.58M Jinx + 2.86M textures)
+    const byteMap = {};
+    let targetPct = 2;
+    let displayPct = 0;
+    let sceneReady = false;
+    let finished = false;
+    let resolveFinish = null;
+    const finishPromise = new Promise(r => { resolveFinish = r; });
+
+    let lastTick = performance.now();
+    function tick() {
+        if (finished) return;
+        const now = performance.now();
+        const dt = Math.min(0.1, (now - lastTick) / 1000);
+        lastTick = now;
+
+        // Smooth glide (~34%/sec max so user comfortably reads witty messages & GPU shader compile is 100% hidden)
+        const maxStep = (sceneReady ? 42 : 30) * dt;
+        if (displayPct < targetPct) {
+            displayPct = Math.min(targetPct, displayPct + Math.max(maxStep * 0.35, Math.min(maxStep, (targetPct - displayPct) * dt * 6)));
+        }
+        const rounded = Math.min(100, Math.round(displayPct));
+        if (pctEl) pctEl.textContent = `${rounded}%`;
+        if (fillEl) fillEl.style.width = `${displayPct.toFixed(1)}%`;
+
+        if (sceneReady && displayPct >= 99.6) {
+            finished = true;
+            clearInterval(quoteTimer);
+            if (pctEl) pctEl.textContent = '100%';
+            if (fillEl) fillEl.style.width = '100%';
+            if (overlay) {
+                overlay.classList.add('fade-out');
+                setTimeout(() => { overlay.style.display = 'none'; }, 460);
+            }
+            if (resolveFinish) resolveFinish();
+            return;
+        }
+        requestAnimationFrame(tick);
+    }
+    requestAnimationFrame(tick);
+
+    return {
+        onBytes(key, loadedBytes) {
+            byteMap[key] = loadedBytes;
+            const sum = Object.values(byteMap).reduce((a, b) => a + b, 0);
+            const mb = Math.min(34.8, sum / (1024 * 1024));
+            if (mbEl) mbEl.textContent = `${mb.toFixed(1)} / 34.8 MB`;
+            const netPct = Math.min(82, (sum / TOTAL_EXPECTED_BYTES) * 82);
+            targetPct = Math.max(targetPct, netPct);
+        },
+        setStage(text, stepStr, minPct) {
+            if (stageEl) stageEl.textContent = text;
+            if (stepLblEl && stepStr) stepLblEl.textContent = stepStr;
+            if (typeof minPct === 'number') targetPct = Math.max(targetPct, minPct);
+        },
+        markReadyAndWait() {
+            if (mbEl) mbEl.textContent = '34.8 / 34.8 MB';
+            this.setStage('MAKİNE DAİRESİ HAZIR — VARDİYA BAŞLIYOR!', 'AŞAMA 3/3', 100);
+            sceneReady = true;
+            return finishPromise;
+        },
+        fail(errText) {
+            finished = true;
+            clearInterval(quoteTimer);
+            if (stageEl) {
+                stageEl.style.color = '#f87171';
+                stageEl.textContent = errText;
+            }
+        }
+    };
+})();
+
+async function fetchBufferWithProgress(url, key) {
+    const resp = await fetch(url);
+    if (!resp.ok) throw new Error(`HTTP ${resp.status}: ${url}`);
+    if (!resp.body || !resp.body.getReader) {
+        const ab = await resp.arrayBuffer();
+        PreloaderUI.onBytes(key, ab.byteLength);
+        return ab;
+    }
+    const reader = resp.body.getReader();
+    const chunks = [];
+    let received = 0;
+    while (true) {
+        const { done, value } = await reader.read();
+        if (done) break;
+        chunks.push(value);
+        received += value.byteLength;
+        PreloaderUI.onBytes(key, received);
+    }
+    const out = new Uint8Array(received);
+    let offset = 0;
+    for (const c of chunks) {
+        out.set(c, offset);
+        offset += c.byteLength;
+    }
+    return out.buffer;
+}
 
 function loadTexturePromise(item) {
     return new Promise((resolve) => {
@@ -308,6 +452,7 @@ function loadTexturePromise(item) {
             a.resource.addressV = pc.ADDRESS_REPEAT;
             a.resource.anisotropy = 8;
             T[item.key] = a.resource;
+            PreloaderUI.onBytes(`tex_${item.key}`, 220000);
             resolve();
         });
         a.on('error', () => resolve());
@@ -316,32 +461,61 @@ function loadTexturePromise(item) {
     });
 }
 
-function loadContainerPromise(name, url) {
+async function loadContainerWithProgress(name, url) {
+    const ab = await fetchBufferWithProgress(url, name);
+    const blobUrl = URL.createObjectURL(new Blob([ab], { type: 'model/gltf-binary' }));
     return new Promise((resolve, reject) => {
-        const a = new pc.Asset(name, 'container', { url });
-        a.on('load', () => resolve(a));
-        a.on('error', (err) => reject(err));
+        const a = new pc.Asset(name, 'container', { url: blobUrl, filename: url.split('/').pop() });
+        a.on('load', () => {
+            URL.revokeObjectURL(blobUrl);
+            resolve(a);
+        });
+        a.on('error', (err) => {
+            URL.revokeObjectURL(blobUrl);
+            reject(err);
+        });
         app.assets.add(a);
         app.assets.load(a);
     });
 }
 
+function waitRenderedFrames(count = 3) {
+    return new Promise((resolve) => {
+        let left = count;
+        const onFrame = () => {
+            left--;
+            if (left <= 0) {
+                app.off('frameend', onFrame);
+                resolve();
+            }
+        };
+        app.on('frameend', onFrame);
+    });
+}
+
 async function bootGame() {
     try {
-        const [colRes, trisBuf] = await Promise.all([
-            fetch('assets/collision_world.json?v=11').then(r => r.json()),
-            fetch('assets/collider_tris.bin?v=11').then(r => r.arrayBuffer()),
+        // Gate stateProvider behind bootRestored so an early refresh during GLB download NEVER overwrites saved LMS suspend_data!
+        scorm.init(() => (bootRestored && scenario ? scenario.buildSuspendPayload() : null));
+        const elScormInd = document.getElementById('ind-scorm');
+        if (elScormInd) elScormInd.textContent = scorm.getBadgeLabel();
+
+        PreloaderUI.setStage('3B MAKİNE DAİRESİ, JINX RİGİ VE DOKULAR AKTARILIYOR...', 'AŞAMA 1/3', 6);
+
+        const [colRes, trisBuf, roomAsset, jinxAsset] = await Promise.all([
+            fetch('assets/collision_world.json').then(r => r.json()),
+            fetchBufferWithProgress('assets/collider_tris.bin', 'collider_tris'),
+            loadContainerWithProgress('EngineRoomFPS', 'assets/ship_engine_room_fps.glb'),
+            loadContainerWithProgress('JinxCharacter', 'assets/jinx_character.glb'),
             ...TEX_LIST.map(loadTexturePromise)
         ]);
 
+        PreloaderUI.setStage('77.862 ÜÇGENLİ UZAMSAL ÇARPIŞMA AĞI ÖRÜLÜYOR...', 'AŞAMA 2/3', 86);
+        await new Promise(r => setTimeout(r, 16));
+
         const triWorld = new SpatialTriangleWorld(trisBuf, colRes.stairs);
         player = new PlayerController(app, cameraEntity, colRes, audio, triWorld);
-        scenario = new ScenarioManager(app, cameraEntity, player, audio);
-
-        const [roomAsset, jinxAsset] = await Promise.all([
-            loadContainerPromise('EngineRoomFPS', 'assets/ship_engine_room_fps.glb?v=11'),
-            loadContainerPromise('JinxCharacter', 'assets/jinx_character.glb?v=2')
-        ]);
+        scenario = new ScenarioManager(app, cameraEntity, player, audio, scorm, () => remSec);
 
         // Instantiate Engine Room & bind 6 interactive handwheels
         const roomRoot = roomAsset.resource.instantiateRenderEntity();
@@ -373,11 +547,48 @@ async function bootGame() {
             shadowSpotAft.light.shadowUpdateMode = pc.SHADOWUPDATE_THISFRAME;
         }
 
+        // Restore LMS bookmark / suspend_data if returning learner
+        const saved = scorm.loadSuspendState();
+        if (saved) {
+            remSec = saved.remSec;
+            const m = String(Math.floor(remSec / 60)).padStart(2, '0');
+            const s = String(remSec % 60).padStart(2, '0');
+            document.getElementById('hud-timer').textContent = `${m}:${s}`;
+
+            if (saved.pos) {
+                const hb = colRes.hullBounds;
+                const rx = Math.max(hb.xMin + 0.3, Math.min(hb.xMax - 0.3, saved.pos[0]));
+                const rz = Math.max(hb.zMin + 0.3, Math.min(hb.zMax - 0.3, saved.pos[2]));
+                const gnd = triWorld.findGround(rx, saved.pos[1] + 0.2, rz, 0.5);
+                player.pos.set(rx, gnd.y, rz);
+            }
+            if (saved.yaw !== null) {
+                player.yaw = saved.yaw;
+                player.charYaw = saved.yaw;
+            }
+            if (saved.camMode) {
+                syncCamModeUI(player.setCameraMode(saved.camMode));
+            }
+            scenario.restoreFromSuspend(saved);
+            if (saved.stepIndex > 0 && saved.stepIndex < 6) {
+                document.getElementById('briefing-start-btn').textContent = `KALDIĞIN YERDEN DEVAM ET (${saved.stepIndex}/6)`;
+            }
+        } else if (scorm.isReadOnlySession) {
+            document.getElementById('briefing-start-btn').textContent = 'SERBEST İNCELEME MODUNDA BAŞLAT (NOT KORUMALI)';
+        }
+        bootRestored = true;
+
+        // Warm up WebGL/D3D11 PBR + 33-bone skinning + static shadow shaders BEHIND the preloader!
+        PreloaderUI.setStage('WEBGL GÖLGELENDİRİCİLER & IŞIKLAR DERLENİYOR...', 'AŞAMA 3/3', 93);
+        await waitRenderedFrames(3);
+
+        window.__GAME__ = { app, player, scenario, audio, triWorld, scorm };
+        await PreloaderUI.markReadyAndWait();
         loadingBanner.style.display = 'none';
-        window.__GAME__ = { app, player, scenario, audio, triWorld };
-        console.log(`FPS + Jinx TPS Serious Game Ready. 3D Collider: ${triWorld.numFloor} floor tris, ${triWorld.numWall} wall tris.`);
+        console.log(`FPS + Jinx TPS Serious Game Ready. SCORM=${scorm.version || 'LOCAL'}, Collider=${triWorld.numFloor}+${triWorld.numWall} tris.`);
     } catch (err) {
         loadingBanner.textContent = 'YÜKLEME HATASI: ' + err;
+        PreloaderUI.fail('YÜKLEME HATASI: ' + err);
         console.error(err);
     }
 }
@@ -390,6 +601,10 @@ if (window.__INVITE_OK__ !== false) { bootGame(); } else { window.addEventListen
 const briefingBackdrop = document.getElementById('briefing-backdrop');
 function startGameplay() {
     briefingBackdrop.style.display = 'none';
+    if (!stepClockStarted) {
+        stepClockStarted = true;
+        scorm.markStepStart();
+    }
     if (player) player.requestGameFocus(canvas);
 }
 
@@ -433,20 +648,56 @@ document.getElementById('btn-audio').addEventListener('click', (e) => {
     e.currentTarget.classList.toggle('active', !audioMuted);
 });
 
-document.getElementById('btn-fullscreen').addEventListener('click', () => {
-    if (!document.fullscreenElement) document.documentElement.requestFullscreen?.().catch(() => {});
-    else document.exitFullscreen?.().catch(() => {});
-});
+const btnFullscreen = document.getElementById('btn-fullscreen');
+if (!document.fullscreenEnabled && !document.webkitFullscreenEnabled) {
+    btnFullscreen.style.display = 'none';
+} else {
+    btnFullscreen.addEventListener('click', () => {
+        try {
+            if (!document.fullscreenElement) {
+                const p = document.documentElement.requestFullscreen?.();
+                if (p && typeof p.catch === 'function') p.catch(() => {});
+            } else {
+                const p = document.exitFullscreen?.();
+                if (p && typeof p.catch === 'function') p.catch(() => {});
+            }
+        } catch (e) {}
+    });
+}
 
-// 08:00 Assessment Countdown
-let remSec = 480;
-setInterval(() => {
+// 08:00 Assessment Countdown + 20s Periodic LMS Checkpoint Heartbeat
+let checkpointCounter = 0;
+const countdownTimerId = setInterval(() => {
     if (briefingBackdrop.style.display !== 'none') return;
-    if (remSec > 0 && !(scenario && scenario.completedAll)) remSec--;
+    if (remSec > 0 && !(scenario && (scenario.completedAll || scenario.failedTimeout))) {
+        remSec--;
+        checkpointCounter++;
+        if (remSec === 0 && scenario && !scenario.completedAll) {
+            scenario.handleTimeExpired();
+        } else if (checkpointCounter >= 20 && bootRestored) {
+            checkpointCounter = 0;
+            scorm.checkpoint();
+        }
+    }
     const m = String(Math.floor(remSec / 60)).padStart(2, '0');
     const s = String(remSec % 60).padStart(2, '0');
     document.getElementById('hud-timer').textContent = `${m}:${s}`;
 }, 1000);
+
+// Strictly Ordered Lifecycle Teardown: 1) SCORM Terminate, 2) Timers & Audio Dispose, 3) WebGL Destroy
+let tornDown = false;
+function performFullTeardown() {
+    if (tornDown) return;
+    tornDown = true;
+    scorm.terminate();
+    clearInterval(countdownTimerId);
+    scenario?.dispose();
+    audio.dispose();
+    try { app.destroy(); } catch (e) {}
+}
+window.addEventListener('beforeunload', () => scorm.terminate());
+window.addEventListener('unload', () => scorm.terminate());
+window.addEventListener('pagehide', performFullTeardown);
 
 // Main Frame Update
 app.on('update', (dt) => {

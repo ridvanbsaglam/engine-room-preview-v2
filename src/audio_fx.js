@@ -45,8 +45,23 @@ class EngineRoomAudio {
         this.droneFilter.connect(this.droneGain);
         this.droneGain.connect(this.ctx.destination);
 
+        this.osc1 = osc1;
+        this.osc2 = osc2;
         osc1.start();
         osc2.start();
+    }
+
+    dispose() {
+        if (!this.initialized) return;
+        this.initialized = false;
+        try { this.osc1?.stop(); } catch (e) {}
+        try { this.osc2?.stop(); } catch (e) {}
+        try {
+            if (this.ctx && this.ctx.state !== 'closed') {
+                this.ctx.close()?.catch?.(() => {});
+            }
+        } catch (e) {}
+        this.ctx = null;
     }
 
     setMute(m) {

@@ -1,0 +1,495 @@
+<!DOCTYPE html>
+<html lang="tr">
+<head>
+    <meta charset="UTF-8">
+    <meta name="robots" content="noindex, nofollow, noarchive">
+    <title>ADL SCORM 2004 &amp; 1.2 Zero-Tolerance LMS Conformance Simulator</title>
+    <style>
+        * { box-sizing: border-box; margin: 0; padding: 0; }
+        html, body {
+            width: 100%; height: 100%; overflow: hidden;
+            background: #0b0e13; color: #e2e8f0;
+            font-family: 'Segoe UI', system-ui, sans-serif;
+            display: flex; flex-direction: column;
+        }
+        #lms-topbar {
+            height: 52px;
+            background: #121720;
+            border-bottom: 2px solid #f0b429;
+            display: flex; align-items: center; justify-content: space-between;
+            padding: 0 14px; gap: 8px; flex-shrink: 0;
+        }
+        .lms-brand {
+            font-family: 'Bahnschrift', 'Segoe UI Semibold', sans-serif;
+            font-size: 13px; font-weight: 700; letter-spacing: 0.8px; color: #f0b429;
+            white-space: nowrap;
+        }
+        .lms-controls { display: flex; gap: 6px; align-items: center; flex-wrap: wrap; }
+        .lms-btn {
+            background: #1e2633; color: #f1f5f9; border: 1px solid #334155;
+            padding: 5px 10px; font-size: 11px; font-weight: 600; cursor: pointer;
+        }
+        .lms-btn:hover { background: #2d3a4f; border-color: #f0b429; }
+        .lms-btn.active { background: #f0b429; color: #0f172a; border-color: #f0b429; }
+        .lms-btn.qa { border-color: #38bdf8; color: #38bdf8; }
+
+        #lms-workspace {
+            flex: 1; display: grid; grid-template-columns: 1fr 346px; min-height: 0;
+        }
+        #sco-iframe {
+            width: 100%; height: 100%; border: none; background: #000;
+        }
+        #lms-inspector {
+            background: #0f141c; border-left: 1px solid #1e293b;
+            display: flex; flex-direction: column; overflow: hidden; font-size: 12px;
+        }
+        .insp-sec { padding: 10px 12px; border-bottom: 1px solid #1e293b; }
+        .insp-title {
+            font-size: 11px; font-weight: 700; letter-spacing: 1.2px;
+            color: #94a3b8; text-transform: uppercase; margin-bottom: 6px;
+        }
+        .kv-grid { display: grid; grid-template-columns: 120px 1fr; gap: 3px 8px; }
+        .kv-k { color: #64748b; font-family: Consolas, monospace; font-size: 11px; }
+        .kv-v { color: #f8fafc; font-family: Consolas, monospace; font-size: 11px; word-break: break-all; }
+        .kv-v.ok { color: #34d399; font-weight: 700; }
+        .kv-v.err { color: #f87171; font-weight: 700; }
+        #api-log {
+            flex: 1; overflow-y: auto; padding: 8px 12px;
+            font-family: Consolas, monospace; font-size: 10.5px; line-height: 1.45;
+            color: #cbd5e1;
+        }
+        .log-err { color: #f87171; font-weight: 700; }
+        .log-ok { color: #38bdf8; }
+    </style>
+</head>
+<body>
+    <div id="lms-topbar">
+        <div class="lms-brand">ADL SCORM / LMS ZERO-TOLERANCE SIMULATOR</div>
+        <div class="lms-controls">
+            <button class="lms-btn active" id="btn-mode-2004">SCORM 2004 4th Ed</button>
+            <button class="lms-btn" id="btn-mode-12">SCORM 1.2</button>
+            <button class="lms-btn" id="btn-suspend-reload" title="SCO'yu kapatıp Terminate çağrısını doğrular ve aynı CMI kaydıyla yeniden açar">KAYDET &amp; YENİDEN AÇ (RESUME / REVIEW)</button>
+            <button class="lms-btn qa" id="btn-qa-step" title="Yalnızca dış LMS test çerçevesinden aktif vananın önüne yürütüp çevirir">QA: AKTİF VALFİ TAMAMLA</button>
+            <button class="lms-btn" id="btn-reset-attempt">YENİ DENEME</button>
+        </div>
+    </div>
+
+    <div id="lms-workspace">
+        <!-- Hostile Restricted LMS Sandbox Iframe (NO allow-pointer-lock, NO fullscreen!) -->
+        <iframe id="sco-iframe" sandbox="allow-scripts allow-same-origin"></iframe>
+
+        <div id="lms-inspector">
+            <div class="insp-sec">
+                <div class="insp-title">CANLI LMS CMI VERİ MODELİ</div>
+                <div class="kv-grid">
+                    <span class="kv-k">aktif_standart:</span><span class="kv-v ok" id="st-ver">SCORM 2004</span>
+                    <span class="kv-k">oturum_durumu:</span><span class="kv-v" id="st-state">NOT_INITIALIZED</span>
+                    <span class="kv-k">api_hata_sayisi:</span><span class="kv-v ok" id="st-errcnt">0</span>
+                    <span class="kv-k">commit_sayisi:</span><span class="kv-v" id="st-commits">0</span>
+                    <span class="kv-k">mode / credit:</span><span class="kv-v" id="st-modecred">normal / credit</span>
+                    <span class="kv-k">completion:</span><span class="kv-v" id="st-comp">-</span>
+                    <span class="kv-k">success/status:</span><span class="kv-v" id="st-succ">-</span>
+                    <span class="kv-k">score.raw:</span><span class="kv-v" id="st-score">-</span>
+                    <span class="kv-k">score.scaled:</span><span class="kv-v" id="st-scaled">-</span>
+                    <span class="kv-k">progress_meas:</span><span class="kv-v" id="st-prog">-</span>
+                    <span class="kv-k">location:</span><span class="kv-v" id="st-loc">-</span>
+                    <span class="kv-k">entry / exit:</span><span class="kv-v" id="st-entryexit">ab-initio / -</span>
+                    <span class="kv-k">session_time:</span><span class="kv-v" id="st-time">-</span>
+                    <span class="kv-k">interactions:</span><span class="kv-v" id="st-inter">0</span>
+                    <span class="kv-k">suspend_bytes:</span><span class="kv-v" id="st-susp-len">0 B</span>
+                    <span class="kv-k">suspend_data:</span><span class="kv-v" id="st-susp">-</span>
+                </div>
+            </div>
+            <div class="insp-sec" style="padding-bottom:4px; border-bottom:none;">
+                <div class="insp-title">ADL API ÇAĞRI GÜNLÜĞÜ (SON 80)</div>
+            </div>
+            <div id="api-log"></div>
+        </div>
+    </div>
+
+    <script>
+        let activeMode = '2004';
+        let store = {};
+        let interactions = [];
+        let sessionState = 'NOT_INITIALIZED';
+        let lastError = '0';
+        let totalErrors = 0;
+        let commitCount = 0;
+
+        const logEl = document.getElementById('api-log');
+        function appendLog(txt, cls = '') {
+            const div = document.createElement('div');
+            if (cls) div.className = cls;
+            div.textContent = txt;
+            logEl.appendChild(div);
+            while (logEl.children.length > 80) logEl.removeChild(logEl.firstChild);
+            logEl.scrollTop = logEl.scrollHeight;
+        }
+
+        function raiseErr(code, reason) {
+            lastError = String(code);
+            totalErrors++;
+            appendLog(`ERR ${code}: ${reason}`, 'log-err');
+            refreshInspector();
+        }
+
+        function resetCmiStore(mode) {
+            interactions = [];
+            commitCount = 0;
+            totalErrors = 0;
+            lastError = '0';
+            sessionState = 'NOT_INITIALIZED';
+            if (mode === '2004') {
+                store = {
+                    'cmi.learner_id': 'CADET_1042',
+                    'cmi.learner_name': 'Marine Engineer Trainee',
+                    'cmi.mode': 'normal',
+                    'cmi.credit': 'credit',
+                    'cmi.entry': 'ab-initio',
+                    'cmi.total_time': 'PT0H0M0.00S',
+                    'cmi.completion_status': 'unknown',
+                    'cmi.success_status': 'unknown',
+                    'cmi.score.min': '',
+                    'cmi.score.max': '',
+                    'cmi.score.raw': '',
+                    'cmi.score.scaled': '',
+                    'cmi.progress_measure': '',
+                    'cmi.location': '',
+                    'cmi.suspend_data': '',
+                    'cmi.exit': '',
+                    'cmi.session_time': ''
+                };
+            } else {
+                store = {
+                    'cmi.core.student_id': 'CADET_1042',
+                    'cmi.core.student_name': 'Marine Engineer Trainee',
+                    'cmi.core.lesson_mode': 'normal',
+                    'cmi.core.credit': 'credit',
+                    'cmi.core.entry': 'ab-initio',
+                    'cmi.core.total_time': '0000:00:00.00',
+                    'cmi.core.lesson_status': 'not attempted',
+                    'cmi.core.score.min': '',
+                    'cmi.core.score.max': '',
+                    'cmi.core.score.raw': '',
+                    'cmi.core.lesson_location': '',
+                    'cmi.suspend_data': '',
+                    'cmi.core.exit': '',
+                    'cmi.core.session_time': ''
+                };
+            }
+        }
+
+        // Strict ADL regexes: 00-59 mins & secs, 4-digit CMITimespan hours
+        const ISO_DUR_RE  = /^PT(\d+H)?([0-5]?\dM)?([0-5]?\d(\.\d{1,2})?S)$/;
+        const ISO_TS_RE   = /^\d{4}-\d{2}-\d{2}T([01]\d|2[0-3]):[0-5]\d:[0-5]\d(\.\d+)?Z$/;
+        const CMI_SPAN_RE = /^\d{4}:[0-5]\d:[0-5]\d(\.\d{1,2})?$/;
+        const CMI_TIME_RE = /^([01]\d|2[0-3]):[0-5]\d:[0-5]\d(\.\d{1,2})?$/;
+        const VALID_TYPES = ['true-false','choice','fill-in','long-fill-in','matching','performance','sequencing','likert','numeric','other'];
+
+        const RO_2004 = new Set(['cmi.learner_id','cmi.learner_name','cmi.mode','cmi.credit','cmi.entry','cmi.total_time','cmi.interactions._count']);
+        const RO_12   = new Set(['cmi.core.student_id','cmi.core.student_name','cmi.core.lesson_mode','cmi.core.credit','cmi.core.entry','cmi.core.total_time','cmi.interactions._count']);
+
+        function isFiniteInRange(s, lo, hi) {
+            if (s === '') return false;
+            const v = Number(s);
+            return Number.isFinite(v) && v >= lo && v <= hi;
+        }
+
+        function createApi2004() {
+            return {
+                Initialize(param) {
+                    if (param !== '') { raiseErr('201', 'Initialize requires ""'); return 'false'; }
+                    if (sessionState === 'RUNNING') { raiseErr('103', 'Already Initialized'); return 'false'; }
+                    if (sessionState === 'TERMINATED') { raiseErr('104', 'Content Instance Terminated'); return 'false'; }
+                    sessionState = 'RUNNING';
+                    lastError = '0';
+                    appendLog(`API_1484_11.Initialize("") [mode=${store['cmi.mode']}, entry=${store['cmi.entry']}] -> true`, 'log-ok');
+                    refreshInspector();
+                    return 'true';
+                },
+                Terminate(param) {
+                    if (param !== '') { raiseErr('201', 'Terminate requires ""'); return 'false'; }
+                    if (sessionState !== 'RUNNING') { raiseErr('112', `Terminate while ${sessionState}`); return 'false'; }
+                    sessionState = 'TERMINATED';
+                    lastError = '0';
+                    if (store['cmi.exit'] === 'suspend') {
+                        store['cmi.entry'] = 'resume';
+                    } else {
+                        store['cmi.entry'] = '';
+                        store['cmi.suspend_data'] = '';
+                        if (store['cmi.completion_status'] === 'completed' && store['cmi.success_status'] === 'passed') {
+                            store['cmi.mode'] = 'review';
+                            store['cmi.credit'] = 'no-credit';
+                        }
+                    }
+                    appendLog(`API_1484_11.Terminate("") [exit=${store['cmi.exit']}] -> true`, 'log-ok');
+                    refreshInspector();
+                    return 'true';
+                },
+                GetValue(el) {
+                    if (sessionState !== 'RUNNING') { raiseErr('122', `GetValue(${el}) while ${sessionState}`); return ''; }
+                    if (el === 'cmi.session_time' || el === 'cmi.exit') { raiseErr('405', `${el} is write-only`); return ''; }
+                    lastError = '0';
+                    if (el === 'cmi.interactions._count') return String(interactions.length);
+                    if (el in store) return store[el];
+                    raiseErr('401', `Undefined 2004 element GetValue(${el})`);
+                    return '';
+                },
+                SetValue(el, val) {
+                    if (sessionState !== 'RUNNING') { raiseErr('132', `SetValue(${el}) while ${sessionState}`); return 'false'; }
+                    if (RO_2004.has(el)) { raiseErr('404', `${el} is read-only`); return 'false'; }
+                    const s = String(val);
+
+                    const im = /^cmi\.interactions\.(\d+)\.(id|type|timestamp|latency|result|description)$/.exec(el);
+                    if (im) {
+                        const idx = parseInt(im[1], 10);
+                        const prop = im[2];
+                        if (idx > interactions.length) { raiseErr('351', `Out-of-order interaction index ${idx}`); return 'false'; }
+                        if (!interactions[idx]) {
+                            if (prop !== 'id') { raiseErr('408', `cmi.interactions.${idx}.id must be set before .${prop}`); return 'false'; }
+                            interactions[idx] = {};
+                        }
+                        if (prop === 'id' && (!s || /\s/.test(s))) { raiseErr('406', `Bad 2004 interaction id: ${s}`); return 'false'; }
+                        if (prop === 'type' && !VALID_TYPES.includes(s)) { raiseErr('406', `Bad 2004 interaction type: ${s}`); return 'false'; }
+                        if (prop === 'timestamp' && !ISO_TS_RE.test(s)) { raiseErr('406', `Bad 2004 timestamp: ${s}`); return 'false'; }
+                        if (prop === 'latency' && !ISO_DUR_RE.test(s)) { raiseErr('406', `Bad 2004 latency: ${s}`); return 'false'; }
+                        if (prop === 'result' && !['correct','incorrect','unanticipated','neutral'].includes(s)) { raiseErr('406', `Bad 2004 result: ${s}`); return 'false'; }
+                        interactions[idx][prop] = s;
+                        lastError = '0';
+                        appendLog(`SetValue(${el}, "${s}")`);
+                        refreshInspector();
+                        return 'true';
+                    }
+
+                    if (el === 'cmi.session_time' && !ISO_DUR_RE.test(s)) { raiseErr('406', `Bad ISO8601 session_time: ${s}`); return 'false'; }
+                    if ((el === 'cmi.score.raw' || el === 'cmi.score.min' || el === 'cmi.score.max') && !isFiniteInRange(s, 0, 100)) { raiseErr('406', `Bad ${el}: ${s}`); return 'false'; }
+                    if (el === 'cmi.score.scaled' && !isFiniteInRange(s, -1, 1)) { raiseErr('406', `Bad score.scaled: ${s}`); return 'false'; }
+                    if (el === 'cmi.progress_measure' && !isFiniteInRange(s, 0, 1)) { raiseErr('406', `Bad progress_measure: ${s}`); return 'false'; }
+                    if (el === 'cmi.location' && s.length > 1000) { raiseErr('406', '2004 location > 1000'); return 'false'; }
+                    if (el === 'cmi.completion_status' && !['completed','incomplete','not attempted','unknown'].includes(s)) { raiseErr('406', `Bad completion_status: ${s}`); return 'false'; }
+                    if (el === 'cmi.success_status' && !['passed','failed','unknown'].includes(s)) { raiseErr('406', `Bad success_status: ${s}`); return 'false'; }
+                    if (el === 'cmi.exit' && !['time-out','suspend','logout','normal',''].includes(s)) { raiseErr('406', `Bad 2004 exit: ${s}`); return 'false'; }
+                    if (el === 'cmi.suspend_data' && s.length > 64000) { raiseErr('406', '2004 suspend_data > 64000'); return 'false'; }
+                    if (!(el in store)) { raiseErr('401', `Undefined 2004 element SetValue(${el})`); return 'false'; }
+
+                    store[el] = s;
+                    lastError = '0';
+                    appendLog(`SetValue(${el}, "${s.slice(0, 60)}")`);
+                    refreshInspector();
+                    return 'true';
+                },
+                Commit(param) {
+                    if (param !== '') { raiseErr('201', 'Commit requires ""'); return 'false'; }
+                    if (sessionState !== 'RUNNING') { raiseErr('142', `Commit while ${sessionState}`); return 'false'; }
+                    commitCount++;
+                    lastError = '0';
+                    appendLog(`Commit("") #${commitCount} -> true`, 'log-ok');
+                    refreshInspector();
+                    return 'true';
+                },
+                GetLastError() { return lastError; },
+                GetErrorString(c) { return `SCORM_2004_ERR_${c}`; },
+                GetDiagnostic(c) { return `DIAG_${c}`; }
+            };
+        }
+
+        function createApi12() {
+            return {
+                LMSInitialize(param) {
+                    if (param !== '') { raiseErr('201', 'LMSInitialize requires ""'); return 'false'; }
+                    if (sessionState !== 'NOT_INITIALIZED') { raiseErr('101', `LMSInitialize while ${sessionState}`); return 'false'; }
+                    sessionState = 'RUNNING';
+                    lastError = '0';
+                    appendLog(`API.LMSInitialize("") [mode=${store['cmi.core.lesson_mode']}, entry=${store['cmi.core.entry']}] -> true`, 'log-ok');
+                    refreshInspector();
+                    return 'true';
+                },
+                LMSFinish(param) {
+                    if (param !== '') { raiseErr('201', 'LMSFinish requires ""'); return 'false'; }
+                    if (sessionState !== 'RUNNING') { raiseErr('301', `LMSFinish while ${sessionState}`); return 'false'; }
+                    sessionState = 'TERMINATED';
+                    lastError = '0';
+                    if (store['cmi.core.exit'] === 'suspend') {
+                        store['cmi.core.entry'] = 'resume';
+                    } else {
+                        store['cmi.core.entry'] = '';
+                        store['cmi.suspend_data'] = '';
+                        if (store['cmi.core.lesson_status'] === 'passed' || store['cmi.core.lesson_status'] === 'completed') {
+                            store['cmi.core.lesson_mode'] = 'review';
+                            store['cmi.core.credit'] = 'no-credit';
+                        }
+                    }
+                    appendLog(`API.LMSFinish("") [exit="${store['cmi.core.exit']}"] -> true`, 'log-ok');
+                    refreshInspector();
+                    return 'true';
+                },
+                LMSGetValue(el) {
+                    if (sessionState !== 'RUNNING') { raiseErr('301', `LMSGetValue(${el}) while ${sessionState}`); return ''; }
+                    if (el === 'cmi.core.session_time' || el === 'cmi.core.exit') { raiseErr('404', `${el} is write-only in 1.2`); return ''; }
+                    lastError = '0';
+                    if (el === 'cmi.interactions._count') return String(interactions.length);
+                    if (el in store) return store[el];
+                    raiseErr('401', `Undefined 1.2 element LMSGetValue(${el})`);
+                    return '';
+                },
+                LMSSetValue(el, val) {
+                    if (sessionState !== 'RUNNING') { raiseErr('301', `LMSSetValue(${el}) while ${sessionState}`); return 'false'; }
+                    if (RO_12.has(el)) { raiseErr('403', `${el} is read-only`); return 'false'; }
+                    const s = String(val);
+
+                    const im = /^cmi\.interactions\.(\d+)\.(id|type|time|latency|result)$/.exec(el);
+                    if (im) {
+                        const idx = parseInt(im[1], 10);
+                        const prop = im[2];
+                        if (idx > interactions.length) { raiseErr('201', `Out-of-order 1.2 interaction index ${idx}`); return 'false'; }
+                        if (!interactions[idx]) interactions[idx] = {};
+                        if (prop === 'id' && (!s || /\s/.test(s) || s.length > 255)) { raiseErr('405', `Bad 1.2 CMIIdentifier: ${s}`); return 'false'; }
+                        if (prop === 'type' && !VALID_TYPES.includes(s)) { raiseErr('405', `Bad 1.2 interaction type: ${s}`); return 'false'; }
+                        if (prop === 'time' && !CMI_TIME_RE.test(s)) { raiseErr('405', `Bad 1.2 CMITime: ${s}`); return 'false'; }
+                        if (prop === 'latency' && !CMI_SPAN_RE.test(s)) { raiseErr('405', `Bad 1.2 latency: ${s}`); return 'false'; }
+                        if (prop === 'result' && !['correct','wrong','unanticipated','neutral'].includes(s)) { raiseErr('405', `Bad 1.2 result: ${s}`); return 'false'; }
+                        interactions[idx][prop] = s;
+                        lastError = '0';
+                        appendLog(`LMSSetValue(${el}, "${s}")`);
+                        refreshInspector();
+                        return 'true';
+                    }
+
+                    if (el === 'cmi.core.session_time' && !CMI_SPAN_RE.test(s)) { raiseErr('405', `Bad 1.2 4-digit CMITimespan: ${s}`); return 'false'; }
+                    if ((el === 'cmi.core.score.raw' || el === 'cmi.core.score.min' || el === 'cmi.core.score.max') && !isFiniteInRange(s, 0, 100)) { raiseErr('405', `Bad ${el}: ${s}`); return 'false'; }
+                    if (el === 'cmi.core.lesson_location' && s.length > 255) { raiseErr('405', '1.2 lesson_location > 255'); return 'false'; }
+                    if (el === 'cmi.core.lesson_status' && !['passed','completed','failed','incomplete','browsed','not attempted'].includes(s)) { raiseErr('405', `Bad 1.2 lesson_status: ${s}`); return 'false'; }
+                    if (el === 'cmi.core.exit' && !['time-out','suspend','logout',''].includes(s)) { raiseErr('405', `Bad 1.2 exit: ${s}`); return 'false'; }
+                    if (el === 'cmi.suspend_data' && s.length > 4096) { raiseErr('405', `1.2 suspend_data > 4096 (${s.length})`); return 'false'; }
+                    if (!(el in store)) { raiseErr('401', `Undefined 1.2 element LMSSetValue(${el})`); return 'false'; }
+
+                    store[el] = s;
+                    lastError = '0';
+                    appendLog(`LMSSetValue(${el}, "${s.slice(0, 60)}")`);
+                    refreshInspector();
+                    return 'true';
+                },
+                LMSCommit(param) {
+                    if (param !== '') { raiseErr('201', 'LMSCommit requires ""'); return 'false'; }
+                    if (sessionState !== 'RUNNING') { raiseErr('301', `LMSCommit while ${sessionState}`); return 'false'; }
+                    commitCount++;
+                    lastError = '0';
+                    appendLog(`LMSCommit("") #${commitCount} -> true`, 'log-ok');
+                    refreshInspector();
+                    return 'true';
+                },
+                LMSGetLastError() { return lastError; },
+                LMSGetErrorString(c) { return `SCORM_12_ERR_${c}`; },
+                LMSGetDiagnostic(c) { return `DIAG_12_${c}`; }
+            };
+        }
+
+        function refreshInspector() {
+            document.getElementById('st-ver').textContent = activeMode === '2004' ? 'SCORM 2004 4th Ed' : 'SCORM 1.2';
+            document.getElementById('st-state').textContent = sessionState;
+            const errEl = document.getElementById('st-errcnt');
+            errEl.textContent = String(totalErrors);
+            errEl.className = totalErrors === 0 ? 'kv-v ok' : 'kv-v err';
+            document.getElementById('st-commits').textContent = String(commitCount);
+
+            if (activeMode === '2004') {
+                document.getElementById('st-modecred').textContent = `${store['cmi.mode']} / ${store['cmi.credit']}`;
+                document.getElementById('st-comp').textContent = store['cmi.completion_status'] || '-';
+                document.getElementById('st-succ').textContent = store['cmi.success_status'] || '-';
+                document.getElementById('st-score').textContent = store['cmi.score.raw'] || '-';
+                document.getElementById('st-scaled').textContent = store['cmi.score.scaled'] || '-';
+                document.getElementById('st-prog').textContent = store['cmi.progress_measure'] || '-';
+                document.getElementById('st-loc').textContent = store['cmi.location'] || '-';
+                document.getElementById('st-entryexit').textContent = `${store['cmi.entry'] || '""'} / ${store['cmi.exit'] || '""'}`;
+                document.getElementById('st-time').textContent = store['cmi.session_time'] || '-';
+            } else {
+                document.getElementById('st-modecred').textContent = `${store['cmi.core.lesson_mode']} / ${store['cmi.core.credit']}`;
+                document.getElementById('st-comp').textContent = store['cmi.core.lesson_status'] || '-';
+                document.getElementById('st-succ').textContent = store['cmi.core.lesson_status'] || '-';
+                document.getElementById('st-score').textContent = store['cmi.core.score.raw'] || '-';
+                document.getElementById('st-scaled').textContent = 'N/A (1.2)';
+                document.getElementById('st-prog').textContent = 'N/A (1.2)';
+                document.getElementById('st-loc').textContent = store['cmi.core.lesson_location'] || '-';
+                document.getElementById('st-entryexit').textContent = `${store['cmi.core.entry'] || '""'} / "${store['cmi.core.exit']}"`;
+                document.getElementById('st-time').textContent = store['cmi.core.session_time'] || '-';
+            }
+            const susp = store['cmi.suspend_data'] || '';
+            document.getElementById('st-inter').textContent = String(interactions.length);
+            document.getElementById('st-susp-len').textContent = `${susp.length} / ${activeMode === '2004' ? 64000 : 4096} B`;
+            document.getElementById('st-susp').textContent = susp || '-';
+        }
+
+        function mountApisForMode(mode) {
+            delete window.API_1484_11;
+            delete window.API;
+            if (mode === '2004') window.API_1484_11 = createApi2004();
+            else window.API = createApi12();
+        }
+
+        const iframe = document.getElementById('sco-iframe');
+
+        function startFreshAttempt(mode) {
+            activeMode = mode;
+            document.getElementById('btn-mode-2004').classList.toggle('active', mode === '2004');
+            document.getElementById('btn-mode-12').classList.toggle('active', mode === '1.2');
+            logEl.innerHTML = '';
+            iframe.src = 'about:blank';
+            setTimeout(() => {
+                resetCmiStore(mode);
+                mountApisForMode(mode);
+                refreshInspector();
+                const acc = new URLSearchParams(window.location.search).get('access') || ''; iframe.src = `index.html?scorm=${mode}&access=${encodeURIComponent(acc)}&t=${Date.now()}`;
+            }, 150);
+        }
+
+        // Strict Unload -> Terminate Assertion -> Re-Launch (Resume or Review Mode!)
+        document.getElementById('btn-suspend-reload').addEventListener('click', () => {
+            appendLog('--- LMS PLAYER CLOSING SCO (ASSERTING TERMINATE) ---', 'log-ok');
+            iframe.src = 'about:blank';
+            setTimeout(() => {
+                if (sessionState !== 'TERMINATED') {
+                    raiseErr('901', `SCO failed to call Terminate/LMSFinish on unload (state=${sessionState})!`);
+                }
+                sessionState = 'NOT_INITIALIZED';
+                mountApisForMode(activeMode);
+                refreshInspector();
+                appendLog('--- LMS PLAYER RE-LAUNCHING SCO ---', 'log-ok');
+                const acc = new URLSearchParams(window.location.search).get('access') || ''; iframe.src = `index.html?scorm=${activeMode}&access=${encodeURIComponent(acc)}&relaunch=${Date.now()}`;
+            }, 350);
+        });
+
+        // External QA Step Runner (lives ONLY in outer test harness, zero backdoors inside packaged SCO!)
+        const QA_STAND_SPOTS = [
+            { pos: [-6.45, 0.00, -8.50], yaw: 90,   pitch: -4 }, // Step 01 Air Bottle #2
+            { pos: [ 5.15, 0.00,  0.50], yaw: -90,  pitch: -8 }, // Step 02 Gen #2
+            { pos: [ 5.55, 5.40, -1.60], yaw: -90,  pitch: -6 }, // Step 03 Separator #2
+            { pos: [ 7.65,14.00, -3.95], yaw: -90,  pitch: -6 }, // Step 04 Switchboard
+            { pos: [ 3.35,10.80,  2.62], yaw: 90,   pitch: -6 }, // Step 05 Cylinder #7 HCU
+            { pos: [ 0.00,10.80,-11.35], yaw: 0,    pitch: -8 }  // Step 06 ECR SCADA Console
+        ];
+        document.getElementById('btn-qa-step').addEventListener('click', () => {
+            const g = iframe.contentWindow && iframe.contentWindow.__GAME__;
+            if (!g || !g.player || !g.scenario) return;
+            const bb = iframe.contentDocument.getElementById('briefing-backdrop');
+            if (bb && bb.style.display !== 'none') {
+                iframe.contentDocument.getElementById('briefing-start-btn')?.click();
+            }
+            const idx = Math.min(5, g.scenario.currentIndex);
+            const spot = QA_STAND_SPOTS[idx];
+            g.player.pos.set(spot.pos[0], spot.pos[1], spot.pos[2]);
+            g.player.yaw = spot.yaw;
+            g.player.pitch = spot.pitch;
+            g.player.update(0.016);
+            g.scenario.update(0.016);
+            g.scenario.tryInteract();
+        });
+
+        document.getElementById('btn-mode-2004').addEventListener('click', () => startFreshAttempt('2004'));
+        document.getElementById('btn-mode-12').addEventListener('click', () => startFreshAttempt('1.2'));
+        document.getElementById('btn-reset-attempt').addEventListener('click', () => startFreshAttempt(activeMode));
+
+        const initParams = new URLSearchParams(window.location.search);
+        startFreshAttempt(initParams.get('mode') === '1.2' ? '1.2' : '2004');
+    </script>
+</body>
+</html>
